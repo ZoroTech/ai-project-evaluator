@@ -18,6 +18,33 @@ from app import models  # noqa: E402
 ARCHIVE_TEACHER_EMAIL = "project.archive@pvppcoe.ac.in"
 
 
+def seed_recommendation_ideas(db):
+    """Idempotent catalogue seed for the recommendation engine.
+
+    Skips the whole step if any idea already exists, so re-running the
+    seed never duplicates ideas and never touches admin-edited entries.
+    Historical projects are untouched by this step.
+    """
+    if db.query(models.ProjectIdea).first():
+        return 0, 0
+    data_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "data", "recommendation_ideas.json")
+    with open(data_path, encoding="utf-8") as f:
+        ideas = json.load(f)
+    inserted = 0
+    for record in ideas:
+        db.add(models.ProjectIdea(
+            title=record["title"], description=record["description"],
+            domain=record["domain"], required_skills=record.get("required_skills", []),
+            suggested_years=record.get("suggested_years", []),
+            difficulty=record.get("difficulty", "Beginner"),
+            technologies=record.get("technologies", []),
+            learning_objectives=record.get("learning_objectives", []),
+            tags=record.get("tags", []), is_active=True))
+        inserted += 1
+    return inserted, 0
+
+
 def main():
     data_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "data", "historical_projects.json")
@@ -64,6 +91,9 @@ def main():
             inserted += 1
         db.commit()
         print(f"Historical seed complete: inserted={inserted} skipped={skipped} total={len(records)}")
+        ideas_inserted, _ = seed_recommendation_ideas(db)
+        db.commit()
+        print(f"Recommendation ideas seed complete: inserted={ideas_inserted}")
     finally:
         db.close()
 

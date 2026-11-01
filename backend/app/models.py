@@ -82,6 +82,11 @@ class StudentProfile(Base):
     skills = Column(JSON, default=list)
     interests = Column(JSON, default=list)
     github_url = Column(String, nullable=True)
+    # Recommendation engine (migration 0004). Year stays the registered
+    # academic year and is never edited by the student themselves.
+    preferred_domains = Column(JSON, default=list)
+    experience_level = Column(String, nullable=True)
+    preferred_technologies = Column(JSON, default=list)
 
     user = relationship("User", back_populates="student_profile")
     memberships = relationship("ProjectMember", back_populates="student", cascade="all, delete-orphan")
@@ -247,6 +252,33 @@ class GroupMember(Base):
     @property
     def division(self):
         return self.student.division if self.student else None
+
+
+class ProjectIdea(Base):
+    """Curated project SUGGESTION for the recommendation engine.
+
+    Deliberately separate from Project (historical/approved work):
+    ideas here are never approved or completed projects, are labelled
+    source='suggestion' everywhere they are shown, and are scored by
+    the rule-based engine in services/recommendation_scoring.py.
+    """
+
+    __tablename__ = "project_ideas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    description = Column(Text, nullable=False)
+    domain = Column(String, nullable=False)
+    required_skills = Column(JSON, default=list)
+    suggested_years = Column(JSON, default=list)
+    difficulty = Column(String, nullable=False, default="Beginner")
+    technologies = Column(JSON, default=list)
+    learning_objectives = Column(JSON, default=list)
+    tags = Column(JSON, default=list)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
 
 class RosterEntry(Base):

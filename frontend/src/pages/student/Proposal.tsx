@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocation } from "react-router-dom";
 import { get, post, put, type Group, type Project, type StudentProfile } from "../../lib/api";
 import {
   Badge, Btn, Card, Empty, Field, Input, LoadingOrError, Page, Select, SourceBadge, Textarea, useApi, useToast,
@@ -55,9 +56,14 @@ export default function Proposal() {
     return { group, projects: groupProjects, me };
   }, []);
 
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [domain, setDomain] = useState("");
+  // "Use as inspiration" from the Recommendations page prefills the form
+  // via navigation state — the student still writes and submits their own
+  // proposal; nothing here is auto-submitted.
+  const location = useLocation();
+  const inspiration = (location.state || {}) as { ideaTitle?: string; ideaDescription?: string; ideaDomain?: string };
+  const [title, setTitle] = useState(inspiration.ideaTitle || "");
+  const [description, setDescription] = useState(inspiration.ideaDescription || "");
+  const [domain, setDomain] = useState(inspiration.ideaDomain || "");
   // Optional detail fields for the mentor's proposal detail view. They
   // give the mentor more to review; they never gate submission.
   const [problem, setProblem] = useState("");

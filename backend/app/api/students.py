@@ -29,7 +29,11 @@ def update_my_profile(
     db: Session = Depends(get_db),
 ):
     profile = _own_profile(user, db)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    data = payload.model_dump(exclude_unset=True)
+    # Year lock: a student may not change their own registered academic
+    # year, even if the client sends it. Only the admin route may.
+    data.pop("year", None)
+    for field, value in data.items():
         setattr(profile, field, value)
     db.commit()
     db.refresh(profile)

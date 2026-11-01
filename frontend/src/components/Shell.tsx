@@ -19,6 +19,7 @@ const NAV: Record<string, NavGroup[]> = {
     ]},
     { label: "Projects", items: [
       { to: "/student/projects", label: "Past-Year Projects" },
+      { to: "/student/recommendations", label: "Project Recommendations" },
     ]},
     { label: "My Work", items: [
       { to: "/student/proposal", label: "Proposal Submission" },
@@ -59,6 +60,7 @@ const NAV: Record<string, NavGroup[]> = {
     { label: "Oversight", items: [
       { to: "/coordinator/proposals", label: "Proposal Oversight" },
       { to: "/coordinator/reports", label: "Reports" },
+      { to: "/coordinator/recommendations", label: "Recommendation Catalogue" },
     ]},
     { label: "Broadcast", items: [
       { to: "/coordinator/announcements", label: "Announcements" },
@@ -78,6 +80,7 @@ const NAV: Record<string, NavGroup[]> = {
     { label: "Content", items: [
       { to: "/admin/structure", label: "Academic Structure" },
       { to: "/admin/historical", label: "Historical Projects" },
+      { to: "/admin/recommendations", label: "Recommendation Catalogue" },
     ]},
     { label: "System", items: [
       { to: "/admin/settings", label: "System Settings" },

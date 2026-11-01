@@ -10,6 +10,7 @@
  */
 import { ApiError } from "../api";
 import { getDemoState, nextDemoId, updateDemo } from "./store";
+import { profileFromStudent, scoreIdea } from "./recommendations";
 import type { DemoState, DemoUser } from "./seed";
 import type { Evaluation, Group, Milestone, Project } from "../api";
 
@@ -86,6 +87,21 @@ function groupOr404(state: DemoState, id: number): Group {
   const g = state.groups.find((x) => x.id === id);
   if (!g) err(404, "Group not found");
   return g as Group;
+}
+
+/** Validate a catalogue idea payload (mirrors backend pydantic rules). */
+function validateIdeaPayload(b: Record<string, unknown>, partial: boolean) {
+  const YEARS = ["FE", "SE", "TE", "BE"];
+  const LEVELS = ["Beginner", "Intermediate", "Advanced"];
+  if (!partial) {
+    if (!b.title || !b.description || !b.domain) err(400, "Title, description and domain are required");
+  }
+  if (b.domain !== undefined && !PROJECT_DOMAINS.includes(b.domain as string)) err(400, "Domain must be one of the fixed domain list");
+  if (b.difficulty !== undefined && !LEVELS.includes(b.difficulty as string)) err(400, "Difficulty must be Beginner, Intermediate or Advanced");
+  if (b.suggested_years !== undefined) {
+    const bad = ((b.suggested_years as string[]) || []).filter((y) => !YEARS.includes(y));
+    if (bad.length) err(400, `Suggested years must be a subset of FE/SE/TE/BE, got: ${bad.join(", ")}`);
+  }
 }
 
 // ---- Mentor redesign helpers ----
@@ -353,10 +369,14 @@ export async function demoRequest(
       if (b.interests !== undefined) p.interests = b.interests as string[];
       if (b.github_url !== undefined) p.github_url = b.github_url as string | null;
       if (b.branch !== undefined) p.branch = b.branch as string;
-      if (b.year !== undefined) p.year = b.year as string;
+      // Year lock (mirrors backend): a student cannot change their own
+      // registered year — the field is silently ignored here.
       if (b.division !== undefined) p.division = b.division as string;
       if (b.batch !== undefined) p.batch = b.batch as string;
       if (b.roll_number !== undefined) p.roll_number = b.roll_number as string;
+      if (b.preferred_domains !== undefined) p.preferred_domains = b.preferred_domains as string[];
+      if (b.experience_level !== undefined) p.experience_level = b.experience_level as string | null;
+      if (b.preferred_technologies !== undefined) p.preferred_technologies = b.preferred_technologies as string[];
       out = p;
     });
     return out;
@@ -1628,6 +1648,101 @@ export async function demoRequest(
         reason: `Matches your profile on: ${x.overlap.join(", ") || "related keywords"}`,
       }));
     return scored;
+  }
+
+  // ---- Project Recommendation Engine (suggestions, NOT similarity) ----
+  // The /recommendations route above returns historical projects; these
+  // routes return only curated catalogue ideas, scored by the identical
+  // rule-based formulas in ./recommendations.ts (ported from the backend).
+  if (m === "GET" && path === "/recommendations/ideas") {
+    requireRole(me, "student");
+    const sp = studentOf(state, me.id);
+    if (!sp) err(404, "Student profile not found");
+    const limit = Math.max(5, Math.min(10, Number(q.get("limit") || 8) || 8));
+    return state.recommendationIdeas
+      .filter((i) => i.is_active)
+      .map((i) => ({ ...i, ...scoreIdea(profileFromStudent(sp), i), source: "suggestion" as const }))
+      .sort((a, b) => b.overall - a.overall)
+      .slice(0, limit);
+  }
+  const ideaDetail = path.match(/^\/recommendations\/ideas\/(\d+)$/);
+  if (m === "GET" && ideaDetail) {
+    requireRole(me, "student");
+    const sp = studentOf(state, me.id);
+    if (!sp) err(404, "Student profile not found");
+    const idea = state.recommendationIdeas.find((i) => i.id === Number(ideaDetail[1]) && i.is_active);
+    if (!idea) err(404, "Project idea not found");
+    return { ...idea, ...scoreIdea(profileFromStudent(sp), idea), source: "suggestion" as const };
+  }
+  if (m === "GET" && path === "/recommendation-ideas") {
+    requireRole(me, "admin", "coordinator");
+    const list = q.get("include_inactive") === "true"
+      ? state.recommendationIdeas
+      : state.recommendationIdeas.filter((i) => i.is_active);
+    return [...list].sort((a, b) => a.id - b.id);
+  }
+  if (m === "POST" && path === "/recommendation-ideas") {
+    requireRole(me, "admin", "coordinator");
+    const b = (body || {}) as Record<string, unknown>;
+    validateIdeaPayload(b, false);
+    let created: unknown = null;
+    updateDemo((draft) => {
+      const id = nextDemoId(draft);
+      const idea = {
+        id, title: b.title as string, description: b.description as string,
+        domain: b.domain as string, required_skills: (b.required_skills as string[]) || [],
+        suggested_years: (b.suggested_years as string[]) || [],
+        difficulty: (b.difficulty as string) || "Beginner",
+        technologies: (b.technologies as string[]) || [],
+        learning_objectives: (b.learning_objectives as string[]) || [],
+        tags: (b.tags as string[]) || [], is_active: true, created_by_id: me.id,
+      };
+      draft.recommendationIdeas.push(idea);
+      created = idea;
+    });
+    return created;
+  }
+  const ideaManage = path.match(/^\/recommendation-ideas\/(\d+)$/);
+  if ((m === "PUT" || m === "DELETE") && ideaManage) {
+    requireRole(me, "admin", "coordinator");
+    const id = Number(ideaManage[1]);
+    if (m === "DELETE") {
+      let out: unknown = null;
+      updateDemo((draft) => {
+        const idea = draft.recommendationIdeas.find((i) => i.id === id);
+        if (!idea) err(404, "Project idea not found");
+        idea!.is_active = false;
+        out = idea;
+      });
+      return out;
+    }
+    const b = (body || {}) as Record<string, unknown>;
+    validateIdeaPayload(b, true);
+    let out: unknown = null;
+    updateDemo((draft) => {
+      const idea = draft.recommendationIdeas.find((i) => i.id === id);
+      if (!idea) err(404, "Project idea not found");
+      for (const k of ["title", "description", "domain", "required_skills", "suggested_years", "difficulty", "technologies", "learning_objectives", "tags", "is_active"]) {
+        if (b[k] !== undefined) (idea as unknown as Record<string, unknown>)[k] = b[k];
+      }
+      out = idea;
+    });
+    return out;
+  }
+  const adminStudent = path.match(/^\/admin\/students\/(\d+)$/);
+  if (m === "PUT" && adminStudent) {
+    requireRole(me, "admin");
+    const b = (body || {}) as Record<string, unknown>;
+    let out: unknown = null;
+    updateDemo((draft) => {
+      const p = draft.students.find((s) => s.id === Number(adminStudent[1]));
+      if (!p) err(404, "Student profile not found");
+      for (const k of ["year", "division", "batch", "skills", "interests", "preferred_domains", "experience_level", "preferred_technologies"]) {
+        if (b[k] !== undefined) (p as unknown as Record<string, unknown>)[k] = b[k];
+      }
+      out = p;
+    });
+    return out;
   }
 
   // Sponsored projects are not part of the demo pages; return an empty list

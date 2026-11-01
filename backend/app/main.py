@@ -3,8 +3,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .api import (
     academic, admin, announcements, auth, coordinator, evaluations, groups,
-    notifications, projects, recommendations, roster, sponsored, students,
-    teachers, uploads,
+    notifications, projects, recommendation_ideas, recommendations, roster,
+    sponsored, students, teachers, uploads,
 )
 from .core.config import FRONTEND_ORIGINS
 
@@ -25,7 +25,7 @@ app.add_middleware(
 
 for router in (
     auth.router, students.router, teachers.router, projects.router,
-    evaluations.router, evaluations.final_router, recommendations.router, uploads.router, groups.router,
+    evaluations.router, evaluations.final_router, recommendations.router, recommendation_ideas.router, uploads.router, groups.router,
     roster.router, notifications.router, announcements.router, sponsored.router,
     admin.router, coordinator.router, academic.router,
 ):

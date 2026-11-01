@@ -99,12 +99,34 @@ class CoordinatorReplace(BaseModel):
 class StudentProfileUpdate(BaseModel):
     roll_number: Optional[str] = None
     branch: Optional[str] = None
+    # Accepted for backward compatibility but IGNORED by PUT /students/me:
+    # a student cannot change their own registered academic year. Only
+    # the admin year-update route may change it.
     year: Optional[str] = None
     division: Optional[str] = None
     batch: Optional[str] = None
     skills: Optional[List[str]] = None
     interests: Optional[List[str]] = None
     github_url: Optional[str] = None
+    preferred_domains: Optional[List[str]] = None
+    experience_level: Optional[str] = None
+    preferred_technologies: Optional[List[str]] = None
+
+    @field_validator("experience_level", mode="after")
+    @classmethod
+    def _check_level(cls, v):
+        if v is not None and v not in DIFFICULTY_LEVELS:
+            raise ValueError(f"Experience level must be one of: {', '.join(DIFFICULTY_LEVELS)}")
+        return v
+
+    @field_validator("preferred_domains", mode="after")
+    @classmethod
+    def _check_domains(cls, v):
+        if v is not None:
+            bad = [d for d in v if d not in PROJECT_DOMAINS]
+            if bad:
+                raise ValueError(f"Preferred domains must be from the fixed domain list, got: {bad}")
+        return v
 
 
 class StudentProfileOut(BaseModel):
@@ -118,7 +140,142 @@ class StudentProfileOut(BaseModel):
     skills: List[str]
     interests: List[str]
     github_url: Optional[str]
+    preferred_domains: List[str] = []
+    experience_level: Optional[str] = None
+    preferred_technologies: List[str] = []
     user: UserOut
+
+
+class AdminStudentProfileUpdate(BaseModel):
+    """Administrative profile update: the ONLY route that may change a
+    student's registered academic year."""
+
+    year: Optional[str] = None
+    division: Optional[str] = None
+    batch: Optional[str] = None
+    skills: Optional[List[str]] = None
+    interests: Optional[List[str]] = None
+    preferred_domains: Optional[List[str]] = None
+    experience_level: Optional[str] = None
+    preferred_technologies: Optional[List[str]] = None
+
+    @field_validator("experience_level", mode="after")
+    @classmethod
+    def _check_level(cls, v):
+        if v is not None and v not in DIFFICULTY_LEVELS:
+            raise ValueError(f"Experience level must be one of: {', '.join(DIFFICULTY_LEVELS)}")
+        return v
+
+    @field_validator("preferred_domains", mode="after")
+    @classmethod
+    def _check_domains(cls, v):
+        if v is not None:
+            bad = [d for d in v if d not in PROJECT_DOMAINS]
+            if bad:
+                raise ValueError(f"Preferred domains must be from the fixed domain list, got: {bad}")
+        return v
+
+
+# --- Project recommendation ideas (suggestions, NOT historical projects) ---
+
+PROPOSAL_DOMAINS = list(PROJECT_DOMAINS)
+ACADEMIC_YEARS = ["FE", "SE", "TE", "BE"]
+DIFFICULTY_LEVELS = ["Beginner", "Intermediate", "Advanced"]
+
+
+class ProjectIdeaBase(BaseModel):
+    title: str
+    description: str
+    domain: str
+    required_skills: List[str] = []
+    suggested_years: List[str] = []
+    difficulty: str = "Beginner"
+    technologies: List[str] = []
+    learning_objectives: List[str] = []
+    tags: List[str] = []
+
+    @field_validator("domain", mode="after")
+    @classmethod
+    def _check_domain(cls, v):
+        return _validate_domain(v)
+
+    @field_validator("difficulty", mode="after")
+    @classmethod
+    def _check_difficulty(cls, v):
+        if v is not None and v not in DIFFICULTY_LEVELS:
+            raise ValueError(f"Difficulty must be one of: {', '.join(DIFFICULTY_LEVELS)}")
+        return v
+
+    @field_validator("suggested_years", mode="after")
+    @classmethod
+    def _check_years(cls, v):
+        if v is not None:
+            bad = [y for y in v if y not in ACADEMIC_YEARS]
+            if bad:
+                raise ValueError(f"Suggested years must be a subset of {ACADEMIC_YEARS}, got: {bad}")
+        return v
+
+
+class ProjectIdeaCreate(ProjectIdeaBase):
+    pass
+
+
+class ProjectIdeaUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    domain: Optional[str] = None
+    required_skills: Optional[List[str]] = None
+    suggested_years: Optional[List[str]] = None
+    difficulty: Optional[str] = None
+    technologies: Optional[List[str]] = None
+    learning_objectives: Optional[List[str]] = None
+    tags: Optional[List[str]] = None
+    is_active: Optional[bool] = None
+
+    @field_validator("domain", mode="after")
+    @classmethod
+    def _check_domain(cls, v):
+        return _validate_domain(v)
+
+    @field_validator("difficulty", mode="after")
+    @classmethod
+    def _check_difficulty(cls, v):
+        if v is not None and v not in DIFFICULTY_LEVELS:
+            raise ValueError(f"Difficulty must be one of: {', '.join(DIFFICULTY_LEVELS)}")
+        return v
+
+    @field_validator("suggested_years", mode="after")
+    @classmethod
+    def _check_years(cls, v):
+        if v is not None:
+            bad = [y for y in v if y not in ACADEMIC_YEARS]
+            if bad:
+                raise ValueError(f"Suggested years must be a subset of {ACADEMIC_YEARS}, got: {bad}")
+        return v
+
+
+class ProjectIdeaOut(ProjectIdeaBase):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    is_active: bool = True
+    created_by_id: Optional[int] = None
+
+
+class ScoreBreakdown(BaseModel):
+    skills: float
+    domain: float
+    interests: float
+    year: float
+    difficulty: float
+
+
+class ScoredProjectIdeaOut(ProjectIdeaOut):
+    overall: float
+    breakdown: ScoreBreakdown
+    matching_skills: List[str] = []
+    missing_skills: List[str] = []
+    explanation: str
+    source: str = "suggestion"
 
 
 class TeacherOut(BaseModel):

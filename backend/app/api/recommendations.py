@@ -10,6 +10,7 @@ from ..core.database import get_db
 from ..core.deps import require_role
 from ..services import ai as ai_service
 from ..services import embeddings
+from ..services import recommendation_scoring
 
 router = APIRouter(prefix="/recommendations", tags=["recommendations"])
 
@@ -108,3 +109,90 @@ def get_recommendations(
             print(f"[recommendations] LLM call failed, falling back to TF-IDF: {e}")
 
     return _tfidf_recommendations(student, approved_projects, limit)
+
+
+# ---------------------------------------------------------------------------
+# Project Recommendation Engine (separate from the similarity engine above).
+#
+# The endpoint above returns APPROVED HISTORICAL projects via embeddings /
+# LLM / TF-IDF. The endpoints below return only curated SUGGESTION ideas
+# from project_ideas, scored by the pure rule-based service — no LLM, no
+# embeddings, no network. The two engines never share a result type:
+# historical results carry source="similarity"/"embedding"/"ai", idea
+# results always carry source="suggestion". Incomplete profiles are
+# scored with the documented neutral 50s, never rejected with a 400.
+# ---------------------------------------------------------------------------
+
+def _profile_dict(student) -> dict:
+    return {
+        "skills": student.skills or [],
+        "interests": student.interests or [],
+        "preferred_domains": getattr(student, "preferred_domains", None) or [],
+        "year": student.year,
+        "experience_level": getattr(student, "experience_level", None),
+    }
+
+
+def _idea_dict(idea) -> dict:
+    return {
+        "title": idea.title,
+        "description": idea.description,
+        "domain": idea.domain,
+        "required_skills": idea.required_skills or [],
+        "suggested_years": idea.suggested_years or [],
+        "difficulty": idea.difficulty,
+        "tags": idea.tags or [],
+    }
+
+
+def _scored(idea, profile_dict) -> schemas.ScoredProjectIdeaOut:
+    result = recommendation_scoring.score_idea(profile_dict, _idea_dict(idea))
+    return schemas.ScoredProjectIdeaOut(
+        id=idea.id, title=idea.title, description=idea.description,
+        domain=idea.domain, required_skills=idea.required_skills or [],
+        suggested_years=idea.suggested_years or [],
+        difficulty=idea.difficulty, technologies=idea.technologies or [],
+        learning_objectives=idea.learning_objectives or [],
+        tags=idea.tags or [], is_active=idea.is_active,
+        created_by_id=idea.created_by_id,
+        overall=result["overall"], breakdown=result["breakdown"],
+        matching_skills=result["matching_skills"],
+        missing_skills=result["missing_skills"],
+        explanation=result["explanation"], source="suggestion",
+    )
+
+
+def _own_student(user, db) -> models.StudentProfile:
+    student = db.query(models.StudentProfile).filter(models.StudentProfile.user_id == user.id).first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student profile not found")
+    return student
+
+
+@router.get("/ideas", response_model=List[schemas.ScoredProjectIdeaOut])
+def get_idea_recommendations(
+    limit: int = 8,
+    user: models.User = Depends(require_role(models.UserRole.student)),
+    db: Session = Depends(get_db),
+):
+    """Top active suggestion ideas for the calling student, ranked by the
+    weighted compatibility score, highest first. limit is clamped to 5..10."""
+    student = _own_student(user, db)
+    profile = _profile_dict(student)
+    limit = max(5, min(10, limit))
+    ideas = [i for i in db.query(models.ProjectIdea).all() if i.is_active]
+    scored = sorted((_scored(i, profile) for i in ideas), key=lambda r: r.overall, reverse=True)
+    return scored[:limit]
+
+
+@router.get("/ideas/{idea_id}", response_model=schemas.ScoredProjectIdeaOut)
+def get_idea_recommendation(
+    idea_id: int,
+    user: models.User = Depends(require_role(models.UserRole.student)),
+    db: Session = Depends(get_db),
+):
+    student = _own_student(user, db)
+    idea = db.query(models.ProjectIdea).filter(models.ProjectIdea.id == idea_id).first()
+    if not idea or not idea.is_active:
+        raise HTTPException(status_code=404, detail="Project idea not found")
+    return _scored(idea, _profile_dict(student))

@@ -12,6 +12,8 @@ import Gallery from "./pages/Gallery";
 
 import StudentDashboard from "./pages/student/Dashboard";
 import StudentProfile from "./pages/student/Profile";
+import StudentRecommendations from "./pages/student/Recommendations";
+import RecommendationCatalogue from "./pages/shared/RecommendationCatalogue";
 import StudentProjects from "./pages/student/Projects";
 import Proposal from "./pages/student/Proposal";
 import Milestones from "./pages/student/Milestones";
@@ -74,6 +76,7 @@ export default function App() {
             <Route path="/home" element={<RoleHome />} />
             <Route path="/student" element={<RequireRole roles={["student"]}><StudentDashboard /></RequireRole>} />
             <Route path="/student/profile" element={<RequireRole roles={["student"]}><StudentProfile /></RequireRole>} />
+            <Route path="/student/recommendations" element={<RequireRole roles={["student"]}><StudentRecommendations /></RequireRole>} />
             <Route path="/student/projects" element={<RequireRole roles={["student"]}><StudentProjects /></RequireRole>} />
             <Route path="/student/proposal" element={<RequireRole roles={["student"]}><Proposal /></RequireRole>} />
             <Route path="/student/milestones" element={<RequireRole roles={["student"]}><Milestones /></RequireRole>} />
@@ -97,6 +100,7 @@ export default function App() {
             <Route path="/coordinator/proposals" element={<RequireRole roles={["coordinator", "admin"]}><CoordinatorProposals /></RequireRole>} />
             <Route path="/coordinator/reports" element={<RequireRole roles={["coordinator", "admin"]}><Reports /></RequireRole>} />
             <Route path="/coordinator/announcements" element={<RequireRole roles={["coordinator"]}><CoordinatorAnnouncements /></RequireRole>} />
+            <Route path="/coordinator/recommendations" element={<RequireRole roles={["coordinator", "admin"]}><RecommendationCatalogue /></RequireRole>} />
 
             <Route path="/admin" element={<RequireRole roles={["admin"]}><AdminDashboard /></RequireRole>} />
             <Route path="/admin/import" element={<RequireRole roles={["admin"]}><BulkImport /></RequireRole>} />
@@ -107,6 +111,7 @@ export default function App() {
             <Route path="/admin/historical" element={<RequireRole roles={["admin"]}><Historical /></RequireRole>} />
             <Route path="/admin/analytics" element={<RequireRole roles={["admin"]}><Analytics /></RequireRole>} />
             <Route path="/admin/settings" element={<RequireRole roles={["admin"]}><Settings /></RequireRole>} />
+            <Route path="/admin/recommendations" element={<RequireRole roles={["admin"]}><RecommendationCatalogue /></RequireRole>} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />

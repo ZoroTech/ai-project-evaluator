@@ -80,6 +80,26 @@ def create_user(
     return new_user
 
 
+@router.put("/students/{student_id}", response_model=schemas.StudentProfileOut)
+def update_student_profile(
+    student_id: int,
+    payload: schemas.AdminStudentProfileUpdate,
+    user: models.User = Depends(require_role(models.UserRole.admin)),
+    db: Session = Depends(get_db),
+):
+    """Administrative profile update — the ONLY route that may change a
+    student's registered academic year. Students cannot change their own
+    year via PUT /students/me; that route silently ignores the field."""
+    profile = db.query(models.StudentProfile).filter(models.StudentProfile.id == student_id).first()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Student profile not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(profile, field, value)
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
 @router.put("/coordinator", response_model=schemas.UserOut)
 def replace_coordinator(
     payload: schemas.CoordinatorReplace,

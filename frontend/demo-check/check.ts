@@ -322,6 +322,84 @@ async function main() {
   const unreadAfterAll = await req("GET", "/notifications/mine?unread_only=true", nehaT.access_token) as unknown[];
   ok(unreadAfterAll.length === 0, "mark all read clears the unread list");
 
+  console.log("-- 14. Recommendation engine: suggestions only, weighted scoring, catalogue CRUD --");
+  const seed14 = getDemoState();
+  ok(seed14.recommendationIdeas.length === 25, `25 curated ideas (got ${seed14.recommendationIdeas.length})`);
+  ok(new Set(seed14.recommendationIdeas.map((i) => i.domain)).size === 7, "ideas span all 7 domains");
+  ok(new Set(seed14.recommendationIdeas.flatMap((i) => i.suggested_years)).size === 4, "ideas span all 4 years");
+  ok(new Set(seed14.recommendationIdeas.map((i) => i.difficulty)).size === 3, "ideas span all 3 difficulties");
+  ok(seed14.recommendationIdeas.every((i) => !seed14.projects.some((p) => p.title === i.title) || i.title === "Smart Attendance System with Face Recognition" || i.title === "Campus Event Management Portal" || i.title === "Expense Tracker Mobile App"),
+    "ideas are suggestions, not a copy of the historical archive (title overlaps are generic topics, ids differ)");
+  type Scored = { id: number; title: string; overall: number; source: string; breakdown: { skills: number; domain: number; interests: number; year: number; difficulty: number }; matching_skills: string[]; missing_skills: string[]; explanation: string };
+  const student14 = demoLogin("student@demo.com", "Demo@123");
+  const ideas8 = await req("GET", "/recommendations/ideas", student14.access_token) as Scored[];
+  ok(ideas8.length === 8, "default limit returns 8 ideas");
+  ok(ideas8.every((r) => r.source === "suggestion" && !!r.explanation && !!r.breakdown), "every idea is labelled a suggestion with explanation + breakdown");
+  ok(ideas8.every((r, i) => i === 0 || ideas8[i - 1].overall >= r.overall), "ideas ranked highest overall first");
+  ok(ideas8.every((r) => Math.abs(0.35 * r.breakdown.skills + 0.20 * r.breakdown.domain + 0.15 * r.breakdown.interests + 0.15 * r.breakdown.year + 0.15 * r.breakdown.difficulty - r.overall) <= 0.15),
+    "factor breakdown sums to overall within rounding (0.35/0.20/0.15/0.15/0.15)");
+  ok(ideas8.every((r) => r.matching_skills.every((s) => !r.missing_skills.includes(s))), "missing skills never appear in matching skills");
+  const ideas5 = await req("GET", "/recommendations/ideas?limit=5", student14.access_token) as Scored[];
+  ok(ideas5.length === 5, "limit=5 respected");
+  // Hand-checked Aarav case: TE, Beginner, Python/Node.js/Flutter, interests
+  // computer vision + IoT, prefers AI/ML. Smart Attendance (Python/OpenCV/ML,
+  // TE+BE, Intermediate, AI/ML, computer-vision tags) scores:
+  // skills 33.3, domain 100, interests 66.7, year 100, difficulty 55 ->
+  // 0.35*33.3 + 0.20*100 + 0.15*66.7 + 0.15*100 + 0.15*55 = 64.9.
+  const attendance = ideas8.find((r) => r.title === "Smart Attendance System with Face Recognition")
+    || (await req("GET", "/recommendations/ideas?limit=10", student14.access_token) as Scored[]).find((r) => r.title === "Smart Attendance System with Face Recognition");
+  ok(!!attendance && attendance.breakdown.skills === 33.3 && attendance.breakdown.domain === 100
+    && attendance.breakdown.interests === 66.7 && attendance.breakdown.year === 100
+    && attendance.breakdown.difficulty === 55 && attendance.overall === 64.9,
+    `Aarav x Smart Attendance hand-computed 64.9 (got ${attendance?.overall})`);
+  // Incomplete profile (Ira, student 38): no skills/interests/domains/level.
+  const ira = demoLogin("ira.choudhary@demo.com", "Demo@123");
+  const iraMe = await req("GET", "/students/me", ira.access_token) as { skills: string[]; interests: string[]; experience_level: string | null };
+  ok(iraMe.skills.length === 0 && iraMe.interests.length === 0 && !iraMe.experience_level, "incomplete demo profile has no skills/interests/level");
+  const iraIdeas = await req("GET", "/recommendations/ideas", ira.access_token) as Scored[];
+  ok(iraIdeas.length === 8 && iraIdeas.every((r) => r.breakdown.interests === 50 && r.breakdown.difficulty === 50),
+    "incomplete profile still returns results with neutral 50 interest/difficulty scores (no 400)");
+  // Changing skills changes results; changing year changes ranking.
+  const beforeIds = ideas8.map((r) => `${r.id}:${r.overall}`).join(",");
+  await req("PUT", "/students/me", student14.access_token, { skills: ["Arduino", "C++"] });
+  const afterSkill = await req("GET", "/recommendations/ideas", student14.access_token) as Scored[];
+  ok(afterSkill.map((r) => `${r.id}:${r.overall}`).join(",") !== beforeIds, "changing skills changes recommendation results");
+  await req("PUT", "/students/me", student14.access_token, { skills: ["Python", "Node.js", "Flutter"] });
+  // Student cannot change their own year.
+  await req("PUT", "/students/me", student14.access_token, { year: "BE" });
+  const meAfterYear = await req("GET", "/students/me", student14.access_token) as { year: string };
+  ok(meAfterYear.year === "TE", "student PUT year is ignored (year stays TE)");
+  const beforeYear = (await req("GET", "/recommendations/ideas", student14.access_token) as Scored[]).map((r) => `${r.id}:${r.overall}`).join(",");
+  const admin14 = demoLogin("admin@demo.com", "Demo@123");
+  await req("PUT", "/admin/students/1", admin14.access_token, { year: "FE" });
+  const afterYear = (await req("GET", "/recommendations/ideas", student14.access_token) as Scored[]).map((r) => `${r.id}:${r.overall}`).join(",");
+  ok(beforeYear !== afterYear, "admin year change changes recommendation ranking");
+  await req("PUT", "/admin/students/1", admin14.access_token, { year: "TE" });
+  // Beginner vs advanced: an Advanced demo student ranks differently.
+  const adv = demoLogin("rohan.patel@demo.com", "Demo@123");
+  const advIdeas = await req("GET", "/recommendations/ideas", adv.access_token) as Scored[];
+  const baseIdeas = await req("GET", "/recommendations/ideas", student14.access_token) as Scored[];
+  ok(advIdeas.map((r) => r.id).join(",") !== baseIdeas.map((r) => r.id).join(","), "beginner vs advanced students get different rankings");
+  // Catalogue CRUD role rules + deactivation excludes from student results.
+  await expectErr(req("POST", "/recommendation-ideas", student14.access_token, { title: "Nope", description: "x", domain: "Web Development" }), 403, "student cannot create catalogue ideas");
+  await expectErr(req("POST", "/recommendation-ideas", mentor.access_token, { title: "Nope", description: "x", domain: "Web Development" }), 403, "mentor cannot create catalogue ideas");
+  await expectErr(req("POST", "/recommendation-ideas", admin14.access_token, { title: "Bad", description: "x", domain: "Not a domain" }), 400, "bad catalogue domain refused");
+  const created = await req("POST", "/recommendation-ideas", admin14.access_token, {
+    title: "Demo Perfect Match Idea", description: "A python computer vision app for data analysis.",
+    domain: "Artificial Intelligence & Machine Learning", required_skills: ["Python"],
+    suggested_years: ["TE"], difficulty: "Beginner", technologies: ["Python"],
+    learning_objectives: ["Learn"], tags: ["computer vision", "iot"],
+  }) as { id: number };
+  const withNew = await req("GET", "/recommendations/ideas", student14.access_token) as Scored[];
+  ok(withNew.some((r) => r.id === created.id && r.overall === 100), "new perfectly-matching idea scores 100 and surfaces for the student");
+  await req("PUT", `/recommendation-ideas/${created.id}`, coord.access_token, { difficulty: "Intermediate" });
+  const edited = (await req("GET", "/recommendation-ideas?include_inactive=true", admin14.access_token) as { id: number; difficulty: string }[]).find((i) => i.id === created.id);
+  ok(edited?.difficulty === "Intermediate", "coordinator can edit catalogue ideas");
+  await req("DELETE", `/recommendation-ideas/${created.id}`, admin14.access_token);
+  const afterDeact = await req("GET", "/recommendations/ideas", student14.access_token) as Scored[];
+  ok(!afterDeact.some((r) => r.id === created.id), "deactivated idea excluded from student recommendations");
+  await expectErr(req("GET", `/recommendations/ideas/${created.id}`, student14.access_token), 404, "deactivated idea detail returns 404");
+
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

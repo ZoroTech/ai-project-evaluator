@@ -228,7 +228,56 @@ export interface StudentProfile {
   skills: string[];
   interests: string[];
   github_url?: string | null;
+  preferred_domains?: string[];
+  experience_level?: string | null;
+  preferred_technologies?: string[];
   user: UserOut;
+}
+
+export const PROPOSAL_DOMAINS = [
+  "Artificial Intelligence & Machine Learning",
+  "Web Development",
+  "Mobile Application Development",
+  "Internet of Things & Embedded Systems",
+  "Data Science & Analytics",
+  "Cybersecurity & Networks",
+  "Other / Interdisciplinary",
+];
+
+export const ACADEMIC_YEARS = ["FE", "SE", "TE", "BE"];
+export const DIFFICULTY_LEVELS = ["Beginner", "Intermediate", "Advanced"];
+
+/** Curated SUGGESTION idea — never a historical or approved project. */
+export interface ProjectIdea {
+  id: number;
+  title: string;
+  description: string;
+  domain: string;
+  required_skills: string[];
+  suggested_years: string[];
+  difficulty: string;
+  technologies: string[];
+  learning_objectives: string[];
+  tags: string[];
+  is_active: boolean;
+  created_by_id?: number | null;
+}
+
+export interface ScoreBreakdown {
+  skills: number;
+  domain: number;
+  interests: number;
+  year: number;
+  difficulty: number;
+}
+
+export interface ScoredProjectIdea extends ProjectIdea {
+  overall: number;
+  breakdown: ScoreBreakdown;
+  matching_skills: string[];
+  missing_skills: string[];
+  explanation: string;
+  source: "suggestion";
 }
 
 export interface Teacher {

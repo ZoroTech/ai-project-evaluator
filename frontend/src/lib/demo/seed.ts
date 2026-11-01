@@ -12,8 +12,9 @@
  */
 import type {
   Announcement, Evaluation, FinalEvaluation, Group, Milestone, Notification, Project,
-  ProposalReview, StudentProfile, Teacher, Upload, UserOut,
+  ProjectIdea, ProposalReview, StudentProfile, Teacher, Upload, UserOut,
 } from "../api";
+import { RECOMMENDATION_IDEAS } from "./recommendationIdeas";
 
 export interface DemoUser extends UserOut {
   /** Demo-only: stored locally in plain text for demo login. Never do this in production. */
@@ -54,6 +55,8 @@ export interface DemoState {
   // Pre-redesign persisted states lack these — the store backfills them.
   proposalReviews: ProposalReview[];
   finalEvaluations: FinalEvaluation[];
+  // Recommendation catalogue (suggestions only, never historical projects).
+  recommendationIdeas: ProjectIdea[];
   nextId: number;
 }
 
@@ -247,8 +250,15 @@ export function buildSeedState(): DemoState {
       password: "Demo@123",
     };
     users.push(user);
-    const skills = [SKILL_POOL[i % SKILL_POOL.length], SKILL_POOL[(i + 3) % SKILL_POOL.length], SKILL_POOL[(i + 5) % SKILL_POOL.length]];
-    const interests = [INTEREST_POOL[i % INTEREST_POOL.length], INTEREST_POOL[(i + 2) % INTEREST_POOL.length]];
+    // Recommendation profiles: varied experience levels and domains, so
+    // the same catalogue ranks differently per student. Student 37 (Ira,
+    // ungrouped) is deliberately incomplete — no skills, interests,
+    // domains or experience — to prove neutral-50 scoring still returns
+    // results instead of erroring.
+    const isIncomplete = i === 37;
+    const skills = isIncomplete ? [] : [SKILL_POOL[i % SKILL_POOL.length], SKILL_POOL[(i + 3) % SKILL_POOL.length], SKILL_POOL[(i + 5) % SKILL_POOL.length]];
+    const interests = isIncomplete ? [] : [INTEREST_POOL[i % INTEREST_POOL.length], INTEREST_POOL[(i + 2) % INTEREST_POOL.length]];
+    const DOMAIN_POOL = ["Artificial Intelligence & Machine Learning", "Web Development", "Mobile Application Development", "Data Science & Analytics", "Cybersecurity & Networks"];
     students.push({
       id: i + 1,
       roll_number: `2023${String(101 + i)}`,
@@ -260,6 +270,9 @@ export function buildSeedState(): DemoState {
       batch: group ? group.batch : "B1",
       skills,
       interests,
+      preferred_domains: isIncomplete ? [] : [DOMAIN_POOL[i % DOMAIN_POOL.length]],
+      experience_level: isIncomplete ? null : (["Beginner", "Intermediate", "Advanced"] as const)[i % 3],
+      preferred_technologies: isIncomplete ? [] : skills.slice(0, 2),
       github_url: i % 3 === 0 ? `https://github.com/${fullName(i).toLowerCase().replace(" ", "")}` : null,
       user,
     });
@@ -514,6 +527,7 @@ export function buildSeedState(): DemoState {
     version: 1,
     users, students, teachers, projects, groups, roster, announcements, notifications,
     milestones, evaluations, uploads, proposalReviews, finalEvaluations,
+    recommendationIdeas: RECOMMENDATION_IDEAS.map((i) => ({ ...i })),
     nextId: 10000,
   };
 }

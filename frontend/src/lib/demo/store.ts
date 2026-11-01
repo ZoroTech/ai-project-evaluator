@@ -25,6 +25,12 @@ function load(): DemoState {
         // user's demo state on upgrade would be worse than backfilling.
         parsed.proposalReviews ??= [];
         parsed.finalEvaluations ??= [];
+        // Backfill the recommendation catalogue for pre-engine states:
+        // build a fresh seed and take only its ideas, so persisted
+        // student/profile data is never wiped by the upgrade.
+        if (!Array.isArray(parsed.recommendationIdeas)) {
+          parsed.recommendationIdeas = buildSeedState().recommendationIdeas;
+        }
         const byId = new Map((parsed.students || []).map((s) => [s.id, s]));
         for (const g of parsed.groups || []) {
           for (const m of g.members || []) {
