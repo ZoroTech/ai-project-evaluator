@@ -1,0 +1,458 @@
+import datetime
+from typing import List, Optional
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from .models import GroupStatus, MilestoneStatus, ProjectStatus, SponsoredStatus, UserRole
+
+
+# The fixed domain dropdown for new proposals (frontend and backend share
+# these exact values). Historical archive records keep their original
+# domains — this list only governs new submissions.
+PROJECT_DOMAINS = (
+    "Artificial Intelligence & Machine Learning",
+    "Web Development",
+    "Mobile Application Development",
+    "Internet of Things & Embedded Systems",
+    "Data Science & Analytics",
+    "Cybersecurity & Networks",
+    "Other / Interdisciplinary",
+)
+
+
+def _validate_domain(value: Optional[str]) -> Optional[str]:
+    if value is not None and value not in PROJECT_DOMAINS:
+        raise ValueError(f"Domain must be one of: {', '.join(PROJECT_DOMAINS)}")
+    return value
+
+
+class UserRegister(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8)
+    full_name: str
+    role: UserRole
+    roll_number: Optional[str] = None
+    branch: Optional[str] = None
+    year: Optional[str] = None
+    division: Optional[str] = None
+    batch: Optional[str] = None
+    department: Optional[str] = None
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str = Field(min_length=8)
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    role: UserRole
+    user_id: int
+    full_name: str
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    email: str
+    full_name: str
+    role: UserRole
+    email_verified: bool = False
+    is_active: bool = True
+
+
+class AdminUserCreate(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8)
+    full_name: str
+    role: UserRole
+    department: Optional[str] = None
+    # Student profile fields, used when the admin creates a student account
+    # (student self-registration is disabled, so this is how students get
+    # their profile data).
+    roll_number: Optional[str] = None
+    branch: Optional[str] = None
+    year: Optional[str] = None
+    division: Optional[str] = None
+    batch: Optional[str] = None
+
+
+class CoordinatorReplace(BaseModel):
+    """Appoint the single coordinator. Either promote an existing user
+    (user_id) or create a fresh coordinator account (email + full_name +
+    password). The previous coordinator, if any, is demoted to teacher."""
+    user_id: Optional[int] = None
+    email: Optional[EmailStr] = None
+    full_name: Optional[str] = None
+    password: Optional[str] = Field(default=None, min_length=8)
+
+
+class StudentProfileUpdate(BaseModel):
+    roll_number: Optional[str] = None
+    branch: Optional[str] = None
+    year: Optional[str] = None
+    division: Optional[str] = None
+    batch: Optional[str] = None
+    skills: Optional[List[str]] = None
+    interests: Optional[List[str]] = None
+    github_url: Optional[str] = None
+
+
+class StudentProfileOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    roll_number: Optional[str]
+    branch: Optional[str]
+    year: Optional[str]
+    division: Optional[str] = None
+    batch: Optional[str] = None
+    skills: List[str]
+    interests: List[str]
+    github_url: Optional[str]
+    user: UserOut
+
+
+class TeacherOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    department: Optional[str]
+    user: UserOut
+
+
+class TeacherUpdate(BaseModel):
+    department: Optional[str] = None
+
+
+class ProjectCreate(BaseModel):
+    """Group-based proposal submission. The group, its members and its
+    mentor are resolved server-side from the caller's group — the payload
+    carries no mentor choice and no member list, because students cannot
+    choose either."""
+    title: str
+    description: str
+    domain: str
+
+    @field_validator("domain", mode="after")
+    @classmethod
+    def _check_domain(cls, value: str) -> str:
+        return _validate_domain(value)  # type: ignore[return-value]
+
+
+class ProjectReview(BaseModel):
+    status: ProjectStatus
+    feedback: Optional[str] = None
+
+
+class ProjectResubmit(BaseModel):
+    title: str
+    description: str
+    domain: Optional[str] = None
+
+    @field_validator("domain", mode="after")
+    @classmethod
+    def _check_domain(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_domain(value)
+
+
+class SimilarityCheckRequest(BaseModel):
+    """A draft proposal to compare — checking similarity never submits
+    anything and never changes any status."""
+    title: str
+    description: str
+    domain: Optional[str] = None
+
+
+class SimilarityCheckResult(BaseModel):
+    project_id: int
+    title: str
+    domain: str
+    academic_year: Optional[str] = None
+    semester: Optional[str] = None
+    description_similarity: float
+    source: str = "similarity"
+
+
+class SimilarityCheckResponse(BaseModel):
+    results: List[SimilarityCheckResult] = []
+    # Set when the best match is highly similar (>= 70%).
+    warning: Optional[str] = None
+    suggestions: List[str] = []
+    # "ai" when an LLM produced the suggestions, else "rule".
+    suggestions_source: str = "rule"
+
+
+class AddMemberRequest(BaseModel):
+    student_id: int
+
+
+class MoveMemberRequest(BaseModel):
+    to_project_id: int
+
+
+class SetLeaderRequest(BaseModel):
+    student_id: int
+
+
+class TeamNameUpdate(BaseModel):
+    team_name: Optional[str] = None
+
+
+class ProjectMemberOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    student_id: int
+    is_leader: bool
+    student_name: Optional[str] = None
+
+
+class ProjectOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    title: str
+    description: str
+    domain: str
+    status: ProjectStatus
+    feedback: Optional[str]
+    similarity_score: float
+    group_id: Optional[int] = None
+    teacher_id: int
+    teacher_name: Optional[str] = None
+    team_name: Optional[str] = None
+    academic_year: Optional[str] = None
+    semester: Optional[str] = None
+    division: Optional[str] = None
+    batch: Optional[str] = None
+    source: str = "proposal"
+    is_historical: bool = False
+    created_at: datetime.datetime
+    reviewed_at: Optional[datetime.datetime]
+    members: List[ProjectMemberOut] = []
+
+
+class MilestoneOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    phase: str
+    order_index: int
+    status: MilestoneStatus
+    notes: Optional[str]
+    updated_at: datetime.datetime
+    unlocks_at_week: Optional[int] = None
+    current_week: Optional[int] = None
+
+
+class MilestoneUpdate(BaseModel):
+    status: MilestoneStatus
+    notes: Optional[str] = None
+
+
+class EvaluationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    criterion: str
+    max_marks: float
+    ai_suggested_score: Optional[float]
+    teacher_score: Optional[float]
+    comments: Optional[str]
+
+
+class EvaluationScoreUpdate(BaseModel):
+    teacher_score: float
+    comments: Optional[str] = None
+
+
+class RecommendationOut(BaseModel):
+    project_id: int
+    title: str
+    domain: str
+    match_score: float
+    reason: str
+    source: str = "similarity"
+
+
+class AIReviewOut(BaseModel):
+    summary: str
+    strengths: List[str]
+    improvements: List[str]
+    health_score: float
+    source: str
+
+
+class SimilarProjectOut(BaseModel):
+    project_id: int
+    title: str
+    domain: str
+    description_similarity: float
+    code_similarity: Optional[float] = None
+    source: str = "similarity"
+
+
+class ProjectUploadOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    version_number: int
+    uploaded_by_id: int
+    uploaded_by_name: Optional[str] = None
+    original_filename: str
+    file_count: int
+    total_size_bytes: int
+    file_manifest: list
+    notes: Optional[str]
+    files_added: list
+    files_modified: list
+    files_removed: list
+    ai_progress_summary: Optional[str]
+    ai_progress_source: Optional[str]
+    ai_activity_level: Optional[str]
+    uploaded_at: datetime.datetime
+
+
+class GroupCreate(BaseModel):
+    name: str
+    batch: str
+    academic_year: Optional[str] = None
+    semester: Optional[str] = None
+    division: Optional[str] = None
+    mentor_id: Optional[int] = None
+    member_student_ids: List[int] = Field(default_factory=list)
+
+
+class GroupMemberOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    student_id: int
+    is_leader: bool
+    student_name: Optional[str] = None
+
+
+class GroupOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
+    academic_year: Optional[str]
+    semester: Optional[str] = None
+    division: Optional[str]
+    batch: str
+    mentor_id: Optional[int]
+    mentor_name: Optional[str] = None
+    status: GroupStatus
+    exception_approved: bool
+    exception_reason: Optional[str]
+    created_at: datetime.datetime
+    members: List[GroupMemberOut] = []
+
+
+class GroupExceptionApproval(BaseModel):
+    approved: bool = True
+    reason: Optional[str] = None
+
+
+class GroupMentorUpdate(BaseModel):
+    mentor_id: int
+
+
+class GroupLeaderUpdate(BaseModel):
+    student_id: int
+
+
+class RosterEntryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    email: str
+    full_name: Optional[str]
+    role: UserRole
+    year: Optional[str]
+    branch: Optional[str]
+    division: Optional[str]
+    batch: Optional[str]
+    imported_from: Optional[str]
+    created_at: datetime.datetime
+
+
+class RosterImportResult(BaseModel):
+    inserted: int
+    updated: int
+    skipped: int
+    errors: List[str] = []
+
+
+class NotificationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    title: str
+    body: Optional[str]
+    kind: str
+    related_project_id: Optional[int]
+    is_read: bool
+    created_at: datetime.datetime
+
+
+class AnnouncementCreate(BaseModel):
+    title: str
+    body: str
+    audience: str = "all"
+    audience_value: Optional[str] = None
+
+
+class AnnouncementOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    title: str
+    body: str
+    audience: str
+    audience_value: Optional[str]
+    created_by_id: int
+    is_active: bool
+    created_at: datetime.datetime
+
+
+class SponsoredCreate(BaseModel):
+    title: str
+    description: str
+    domain: Optional[str] = "General"
+    sponsor_name: str
+    seats: Optional[int] = None
+
+
+class SponsoredStatusUpdate(BaseModel):
+    status: SponsoredStatus
+
+
+class SponsoredOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    title: str
+    description: str
+    domain: str
+    sponsor_name: str
+    seats: Optional[int]
+    status: SponsoredStatus
+    created_at: datetime.datetime
+
+
+class SponsoredAdminOut(SponsoredOut):
+    contact_info: Optional[str] = None
+
+
+class SponsoredApplicationCreate(BaseModel):
+    message: Optional[str] = None
+
+
+class SponsoredApplicationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    sponsored_id: int
+    student_id: int
+    message: Optional[str]
+    status: str
+    created_at: datetime.datetime
