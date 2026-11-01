@@ -1,0 +1,252 @@
+/**
+ * Functional check for Demo Mode. Runs the demo store + router in Node with
+ * an in-memory localStorage stub — no browser, no server, no fetch. If this
+ * passes, the demo layer answers every page's requests locally.
+ *
+ * Run: npx esbuild demo-check/check.ts --bundle --platform=node --format=cjs \
+ *        --outfile=/tmp/demo-check.cjs \
+ *        --define:import.meta.env='{"VITE_DEMO_MODE":"true"}' && node /tmp/demo-check.cjs
+ */
+import { demoLogin, demoRegister, demoRequest } from "../src/lib/demo/router";
+import { getDemoState, resetDemo } from "../src/lib/demo/store";
+import { ApiError } from "../src/lib/api";
+
+// In-memory localStorage stub (store.ts only touches it lazily, on first use).
+const mem = new Map<string, string>();
+(globalThis as unknown as { localStorage: Storage }).localStorage = {
+  getItem: (k: string) => mem.get(k) ?? null,
+  setItem: (k: string, v: string) => { mem.set(k, v); },
+  removeItem: (k: string) => { mem.delete(k); },
+  clear: () => mem.clear(),
+  key: (i: number) => [...mem.keys()][i] ?? null,
+  get length() { return mem.size; },
+} as Storage;
+
+let passed = 0;
+let failed = 0;
+function ok(cond: unknown, label: string) {
+  if (cond) { passed++; console.log(`  ok - ${label}`); }
+  else { failed++; console.log(`  FAIL - ${label}`); }
+}
+async function req(method: string, path: string, token: string | null, body?: unknown, form?: FormData) {
+  return demoRequest(method, path, body, form, token);
+}
+async function expectErr(p: Promise<unknown>, status: number, label: string) {
+  try {
+    await p;
+    ok(false, `${label} (expected ${status}, got success)`);
+  } catch (e) {
+    ok(e instanceof ApiError && e.status === status, `${label} (got ${e instanceof ApiError ? e.status : e})`);
+  }
+}
+
+async function main() {
+  console.log("== Demo Mode functional check ==");
+  resetDemo();
+
+  console.log("-- 1. All four demo logins --");
+  const admin = demoLogin("admin@demo.com", "Demo@123");
+  const coord = demoLogin("coordinator@demo.com", "Demo@123");
+  const mentor = demoLogin("mentor@demo.com", "Demo@123");
+  const student = demoLogin("student@demo.com", "Demo@123");
+  ok(admin.role === "admin" && coord.role === "coordinator" && mentor.role === "teacher" && student.role === "student", "four demo accounts log in with correct roles");
+  await expectErr(Promise.resolve().then(() => demoLogin("student@demo.com", "wrong")), 401, "wrong password rejected");
+
+  console.log("-- 2. Seed counts --");
+  const seed = getDemoState();
+  ok(seed.students.length === 39, `39 students (got ${seed.students.length})`);
+  ok(seed.teachers.filter((t) => t.id !== 7).length === 6, "6 mentors");
+  ok(seed.groups.length === 10, "10 groups");
+  ok(seed.projects.filter((p) => p.is_historical).length === 20, "20 historical projects");
+  ok(seed.projects.filter((p) => !p.is_historical).length === 10, "10 current proposals");
+  ok(seed.announcements.length === 10, "10 announcements");
+
+  console.log("-- 3. Admin dashboard + user management --");
+  const analytics = await req("GET", "/admin/analytics", admin.access_token) as { users: { total: number }; projects: { total: number }; groups: { total: number } };
+  ok(analytics.projects.total === 30 && analytics.groups.total === 10, "analytics computed from store");
+  const newUser = await req("POST", "/admin/users", admin.access_token, { email: "demo.new@demo.com", full_name: "Demo New", role: "student", password: "Demo@1234", batch: "B1" }) as { id: number };
+  const users = await req("GET", "/admin/users", admin.access_token) as { email: string }[];
+  ok(users.some((u) => u.email === "demo.new@demo.com"), "admin-created user appears in user list");
+  await req("PUT", `/admin/users/${newUser.id}/active?active=false`, admin.access_token);
+  await expectErr(Promise.resolve().then(() => demoLogin("demo.new@demo.com", "Demo@1234")), 403, "deactivated user cannot log in");
+  await req("PUT", `/admin/users/${newUser.id}/active?active=true`, admin.access_token);
+  const teacher = await req("POST", "/teachers", admin.access_token, { email: "demo.faculty@demo.com", full_name: "Demo Faculty", department: "IT", password: "Demo@1234" }) as { id: number };
+  const teachers = await req("GET", "/teachers", admin.access_token) as { id: number }[];
+  ok(teachers.some((t) => t.id === teacher.id), "admin-created faculty appears in faculty list");
+  const rosterBefore = await req("GET", "/roster", coord.access_token) as { id: number }[];
+  const csv = new FormData();
+  csv.append("file", new Blob(["email,full_name,role,year,branch,division,batch\nroster.new@demo.com,Roster New,student,TE,Computer Engineering,A,B1\n"], { type: "text/csv" }), "roster.csv");
+  const imp = await req("POST", "/roster/import", admin.access_token, undefined, csv) as { created: number };
+  ok(imp.created === 1, "CSV roster import creates an entry");
+  const rosterAfter = await req("GET", "/roster", coord.access_token) as { id: number }[];
+  ok(rosterAfter.length === rosterBefore.length + 1, "roster grows after import");
+
+  console.log("-- 4. Student views --");
+  const me = await req("GET", "/students/me", student.access_token) as { user: { full_name: string }; batch: string; skills: string[] };
+  ok(me.user.full_name === "Aarav Sharma" && me.batch === "B1", "student profile loads");
+  const myGroups = await req("GET", "/groups/mine", student.access_token) as { name: string }[];
+  ok(myGroups.length === 1 && myGroups[0].name === "Alpha Coders", "student sees own group");
+  const myProjects = await req("GET", "/projects", student.access_token) as { title: string; status: string }[];
+  ok(myProjects.some((p) => p.title === "AI-Powered Study Planner" && p.status === "approved"), "student sees own approved project");
+  const gallery = await req("GET", "/projects/gallery", null) as { title: string; is_historical: boolean }[];
+  ok(gallery.length === 25 && gallery.filter((g) => g.is_historical).length === 20
+    && gallery.some((g) => g.title === "AI-Powered Study Planner"),
+    "public gallery returns all approved (20 historical + 5 current) without a token");
+  const archive = await req("GET", "/projects/gallery?is_historical=true", null) as { is_historical: boolean }[];
+  ok(archive.length === 20 && archive.every((g) => g.is_historical),
+    "student Projects page filter: historical-only gallery returns just the 20 archive projects");
+  const recs = await req("GET", "/recommendations", student.access_token) as { reason: string; source: string; match_score: number }[];
+  ok(recs.length > 0 && !!recs[0].reason && !!recs[0].source && typeof recs[0].match_score === "number", "recommendations computed with reasons and match_score");
+  const notes = await req("GET", "/notifications/mine?limit=5", student.access_token) as { is_read: boolean }[];
+  ok(notes.length === 3, "student notifications load");
+  const similar = await req("GET", "/projects/21/similar", student.access_token) as { project_id: number; description_similarity: number }[];
+  ok(Array.isArray(similar) && similar.every((s) => s.description_similarity > 0), "similarity returns backend-shaped scored array");
+  const overview = await req("GET", "/academic/overview", admin.access_token) as { groups_by_batch: Record<string, unknown>; total_groups: number };
+  ok(!!overview.groups_by_batch && overview.total_groups === 10, "academic overview includes groups_by_batch (Structure page no longer crashes)");
+  const viva = await req("GET", "/projects/21/viva", student.access_token) as { questions: string[]; project_title: string };
+  ok(viva.questions.length === 5 && viva.project_title === "AI-Powered Study Planner", "viva questions grounded in project");
+
+  console.log("-- 5. Student profile edit + group proposal workflow + week lock --");
+  await req("PUT", "/students/me", student.access_token, { skills: ["Python", "React", "Go"] });
+  const me2 = await req("GET", "/students/me", student.access_token) as { skills: string[] };
+  ok(me2.skills.includes("Go"), "profile edit persists");
+  // Aarav's group (Alpha Coders) already has an approved proposal, so any
+  // further submission is blocked even for the leader.
+  await expectErr(req("POST", "/projects", student.access_token, { title: "Too Late", description: "A group with an approved proposal cannot submit more.", domain: "Web Development" }), 400, "submission blocked once a proposal is approved");
+  // NextGen (group 10, draft, 2 members, mentor Vikram Shah) has only a
+  // rejected proposal, so its leader can submit. Zoya Khan is its leader.
+  const zoya = demoLogin("zoya.khan@demo.com", "Demo@123");
+  const arjun = demoLogin("arjun.nair@demo.com", "Demo@123");
+  const vikram = demoLogin("vikram.shah@demo.com", "Demo@123");
+  await expectErr(req("POST", "/projects", arjun.access_token, { title: "Non Leader", description: "Only the leader submits.", domain: "Web Development" }), 403, "non-leader cannot submit a proposal");
+  // Similarity check: a near-copy of a historical project must match it,
+  // and checking must not create a proposal.
+  const beforeCount = (await req("GET", "/projects", zoya.access_token) as unknown[]).length;
+  const sim = await req("POST", "/projects/similarity-check", zoya.access_token, { title: "Smart Attendance using Face Recognition", description: "Automated classroom attendance using facial recognition with a teacher dashboard and daily reports", domain: "Artificial Intelligence & Machine Learning" }) as { results: { title: string; description_similarity: number }[]; warning: string | null };
+  ok(sim.results.length > 0 && sim.results[0].title === "Smart Attendance System using Face Recognition" && sim.results[0].description_similarity > 0,
+    "similarity check returns real historical matches with percentages");
+  const afterCount = (await req("GET", "/projects", zoya.access_token) as unknown[]).length;
+  ok(beforeCount === afterCount, "similarity check does not submit a proposal");
+  await expectErr(req("POST", "/projects", zoya.access_token, { title: "Bad Domain", description: "Free-text domains are refused.", domain: "AI/ML" }), 400, "proposal domain must be one of the seven fixed domains");
+  const capA = await req("POST", "/projects", zoya.access_token, { title: "NextGen Cap A", description: "First group proposal.", domain: "Web Development" }) as { id: number; status: string; teacher_id: number; members: { student_id: number; is_leader: boolean }[] };
+  ok(capA.status === "pending" && capA.teacher_id === 4 && capA.members.length === 2 && capA.members.some((m) => m.student_id === 36 && m.is_leader),
+    "leader submission auto-attaches the group's mentor and all members");
+  await req("POST", "/projects", zoya.access_token, { title: "NextGen Cap B", description: "Second group proposal.", domain: "Web Development" });
+  await req("POST", "/projects", zoya.access_token, { title: "NextGen Cap C", description: "Third group proposal.", domain: "Web Development" });
+  await expectErr(req("POST", "/projects", zoya.access_token, { title: "NextGen Cap D", description: "Fourth group proposal.", domain: "Web Development" }), 400, "fourth proposal refused (cap is 3 per group)");
+  await expectErr(req("PUT", `/projects/${capA.id}`, zoya.access_token, { title: "Edited" }), 400, "pending proposal cannot be resubmitted (only declined)");
+  // Approving one closes the others as not_selected, and blocks the group.
+  await req("POST", `/projects/${capA.id}/review`, vikram.access_token, { action: "approve", feedback: "Approved for NextGen." });
+  const mineAfter = await req("GET", "/projects", zoya.access_token) as { id: number; title: string; status: string; feedback: string | null }[];
+  const capB = mineAfter.find((p) => p.title === "NextGen Cap B");
+  const capC = mineAfter.find((p) => p.title === "NextGen Cap C");
+  ok(capB?.status === "not_selected" && capC?.status === "not_selected" && !!capB?.feedback,
+    "approving one proposal marks the group's other proposals not_selected");
+  const arjunView = await req("GET", "/projects", arjun.access_token) as { title: string; status: string }[];
+  ok(arjunView.some((p) => p.title === "NextGen Cap A" && p.status === "approved"),
+    "all group members can view proposal statuses");
+  await expectErr(req("POST", "/projects", zoya.access_token, { title: "After Approval", description: "Blocked.", domain: "Web Development" }), 400, "no submissions after approval");
+  const milestones = await req("GET", "/projects/21/milestones", student.access_token) as { id: number; status: string; unlocks_at_week: number }[];
+  const locked = milestones.find((m) => (m.unlocks_at_week || 1) > 8);
+  ok(!!locked, "a future-week milestone exists for the lock test");
+  if (locked) await expectErr(req("PUT", `/projects/21/milestones/${locked.id}`, student.access_token, { status: "completed" }), 400, "student blocked by milestone week lock");
+  const kunal = demoLogin("kunal.jadhav@demo.com", "Demo@123");
+  if (locked) {
+    const unlocked = await req("PUT", `/projects/21/milestones/${locked.id}`, mentor.access_token, { status: "completed" }) as { status: string };
+    ok(unlocked.status === "completed", "assigned mentor bypasses week lock");
+    await expectErr(req("PUT", `/projects/21/milestones/${locked.id}`, kunal.access_token, { status: "completed" }), 403, "unassigned mentor cannot update milestones");
+  }
+
+  console.log("-- 6. Mentor review creates milestones + rubric --");
+  const pending = await req("GET", "/projects?status=pending", kunal.access_token) as { id: number; title: string }[];
+  const ar = pending.find((p) => p.title === "AR Campus Navigation");
+  ok(!!ar, "mentor sees pending proposal for their group");
+  if (ar) {
+    await req("POST", `/projects/${ar.id}/review`, kunal.access_token, { action: "approve", feedback: "Good scope, approved." });
+    const ms = await req("GET", `/projects/${ar.id}/milestones`, kunal.access_token) as unknown[];
+    const ev = await req("GET", `/projects/${ar.id}/evaluations`, kunal.access_token) as unknown[];
+    ok(ms.length === 6 && ev.length === 6, "approval seeds 6 milestones + 6 rubric criteria");
+    const first = (ev as { id: number; max_marks: number }[])[0];
+    const scored = await req("PUT", `/projects/${ar.id}/evaluations/${first.id}`, kunal.access_token, { teacher_score: first.max_marks, comments: "Excellent" }) as { teacher_score: number };
+    ok(scored.teacher_score === first.max_marks, "evaluation score saves");
+    await expectErr(req("PUT", `/projects/${ar.id}/evaluations/${first.id}`, kunal.access_token, { teacher_score: 999 }), 400, "score above max rejected");
+  }
+
+  console.log("-- 7. Coordinator: group create, mentor assign, exception, publish, announcement --");
+  const group = await req("POST", "/groups", coord.access_token, { name: "Demo Test Group", batch: "B1", division: "A", member_student_ids: [38, 39] }) as { id: number; status: string };
+  ok(group.status === "needs_review", "incomplete group starts as needs_review");
+  await req("PUT", `/groups/${group.id}/mentor`, coord.access_token, { mentor_id: 5 });
+  await req("PUT", `/groups/${group.id}/exception`, coord.access_token, { approve: true, reason: "Demo exception" });
+  const published = await req("POST", `/groups/${group.id}/publish`, coord.access_token) as { status: string };
+  ok(published.status === "active", "exception-approved group publishes");
+  const ann = await req("POST", "/announcements", coord.access_token, { title: "Demo announcement", body: "Testing the announcement flow.", audience: "all" }) as { id: number };
+  const anns = await req("GET", "/announcements", student.access_token) as { id: number }[];
+  ok(anns.some((a) => a.id === ann.id), "published announcement visible to students");
+  await expectErr(req("POST", "/announcements", admin.access_token, { title: "Admin announcement", body: "Should be refused.", audience: "all" }), 403, "admin cannot publish announcements (coordinator-only)");
+  const reports = await req("GET", "/coordinator/reports", coord.access_token) as { milestone_progress_percent: number; projects: unknown[] }[];
+  ok(reports.length >= 11 && reports.every((r) => typeof r.milestone_progress_percent === "number"), "coordinator reports shape ok");
+  const workload = await req("GET", "/coordinator/workload", coord.access_token) as { name: string; group_count: number }[];
+  ok(workload.length === 7 && workload.some((w) => w.name === "Demo Faculty"), "workload covers seed mentors plus faculty created earlier in this run");
+
+  console.log("-- 8. Uploads --");
+  const upForm = new FormData();
+  upForm.append("file", new Blob(["fake zip content"], { type: "application/zip" }), "demo.zip");
+  upForm.append("notes", "Demo upload");
+  const up = await req("POST", "/projects/21/uploads", student.access_token, undefined, upForm) as { version_number: number };
+  ok(up.version_number === 3, "upload creates next version (v3 after seed v1+v2)");
+  const ups = await req("GET", "/projects/21/uploads", student.access_token) as { version_number: number }[];
+  ok(ups.length === 3, "upload history grows");
+
+  console.log("-- 9. Admin-created students only + persistence across 'refresh' --");
+  await expectErr(Promise.resolve().then(() => demoRegister({ email: "fresh@demo.com", password: "Fresh@123", full_name: "Fresh Student", role: "student", batch: "B1" })), 400, "student self-registration refused");
+  await req("POST", "/admin/users", admin.access_token, { email: "fresh@demo.com", password: "Fresh@123", full_name: "Fresh Student", role: "student", batch: "B1" });
+  const freshLogin = demoLogin("fresh@demo.com", "Fresh@123");
+  ok(freshLogin.role === "student", "admin-created student can log in");
+  const stored = JSON.parse(mem.get("ape_demo_state_v1") || "{}") as { groups: { name: string }[]; users: { email: string }[] };
+  ok(stored.groups.some((g) => g.name === "Demo Test Group") && stored.users.some((u) => u.email === "fresh@demo.com"), "mutations persisted to localStorage");
+
+  console.log("-- 10. Single replaceable coordinator --");
+  await expectErr(req("POST", "/admin/users", admin.access_token, { email: "second.coord@demo.com", password: "Second@123", full_name: "Second Coordinator", role: "coordinator" }), 400, "second coordinator refused");
+  const teachersNow = await req("GET", "/teachers", admin.access_token) as { id: number; user: { id: number; full_name: string } }[];
+  const neha = teachersNow.find((t) => t.user.full_name === "Dr. Neha Kulkarni")!;
+  const appointed = await req("PUT", "/admin/coordinator", admin.access_token, { user_id: neha.user.id }) as { id: number; role: string };
+  ok(appointed.role === "coordinator", "faculty member promoted to coordinator");
+  const coords = await req("GET", "/admin/users?role=coordinator", admin.access_token) as { id: number; is_active: boolean }[];
+  ok(coords.filter((c) => c.is_active).length === 1 && coords.some((c) => c.id === neha.user.id), "exactly one active coordinator after replacement");
+  const teachersAfter = await req("GET", "/teachers", admin.access_token) as { user: { full_name: string } }[];
+  ok(teachersAfter.some((t) => t.user.full_name === "Karan Mehta"), "previous coordinator demoted to faculty");
+
+  console.log("-- 11. Reset restores the seed --");
+  resetDemo();
+  const fresh = getDemoState();
+  ok(fresh.groups.length === 10 && !fresh.groups.some((g) => g.name === "Demo Test Group"), "reset restores 10 seed groups");
+
+  console.log("-- 12. Mentor scoping, review, resubmit rules, milestones, documents --");
+  const nehaT = demoLogin("mentor@demo.com", "Demo@123");
+  const nehaGroups = await req("GET", "/groups", nehaT.access_token) as { id: number; name: string; mentor_id: number }[];
+  ok(nehaGroups.length === 2 && nehaGroups.every((g) => g.mentor_id === 1), "mentor sees only assigned groups");
+  const nehaProjects = await req("GET", "/projects", nehaT.access_token) as { id: number; teacher_id: number }[];
+  ok(nehaProjects.length > 0 && nehaProjects.every((p) => p.teacher_id === 1), "mentor sees only assigned proposals");
+  const nehaMilestones = await req("GET", "/projects/21/milestones", nehaT.access_token) as { phase: string }[];
+  ok(nehaMilestones.length === 6, "assigned mentor reads milestones");
+  const kunalT = demoLogin("kunal.jadhav@demo.com", "Demo@123");
+  await expectErr(req("GET", "/projects/21/milestones", kunalT.access_token), 403, "unassigned mentor cannot read milestones");
+  const rohanT = demoLogin("rohan.deshmukh@demo.com", "Demo@123");
+  const docs = await req("GET", "/projects/22/uploads", rohanT.access_token) as { version_number: number }[];
+  ok(docs.length === 2, "assigned mentor reads uploaded documents");
+  await expectErr(req("GET", "/projects/22/uploads", nehaT.access_token), 403, "unassigned mentor cannot read documents");
+  const zoyaT = demoLogin("zoya.khan@demo.com", "Demo@123");
+  const fresh2 = await req("POST", "/projects", zoyaT.access_token, { title: "Campus Lost & Found Portal", description: "Report and claim lost items on campus with photo matching.", domain: "Web Development" }) as { id: number; status: string };
+  ok(fresh2.status === "pending", "leader can submit a new proposal for a group without approval");
+  const vikramT = demoLogin("vikram.shah@demo.com", "Demo@123");
+  await req("POST", `/projects/${fresh2.id}/review`, vikramT.access_token, { status: "declined", feedback: "Narrow the scope to one hostel block first." });
+  const resub = await req("PUT", `/projects/${fresh2.id}`, zoyaT.access_token, { title: "Campus Lost & Found Portal", description: "Report and claim lost items in one hostel block, with photo matching.", domain: "Web Development" }) as { status: string };
+  ok(resub.status === "pending", "declined proposal can be resubmitted by the group leader");
+  await expectErr(req("PUT", "/projects/30", zoyaT.access_token, { title: "Quiz App v2", description: "Another quiz app.", domain: "Web Development" }), 400, "rejected proposal cannot be resubmitted");
+  await expectErr(req("POST", "/groups/1/members", nehaT.access_token, { student_id: 39 }), 403, "mentor cannot add students to a group");
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  if (failed > 0) process.exit(1);
+}
+
+main().catch((e) => { console.error("check crashed:", e); process.exit(1); });

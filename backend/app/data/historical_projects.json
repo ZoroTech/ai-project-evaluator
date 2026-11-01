@@ -1,0 +1,482 @@
+[
+ {
+  "title": "UNIRENT SYSTEM",
+  "description": "UNIRENT SYSTEM is a mini project that provides a rental platform for university students. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CARETAKER APP",
+  "description": "CARETAKER APP is a mini project that connects caretakers with people who need care services. It also runs as a mobile application.",
+  "domain": "Mobile Application Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "FITNESS CLUB",
+  "description": "FITNESS CLUB is a mini project that tracks workouts and fitness goals. It was created by students as their academic mini project.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "HARVEST CARE",
+  "description": "HARVEST CARE is a mini project that helps farmers monitor crop and harvest conditions. The project was built by a student team as part of their mini project coursework.",
+  "domain": "Internet of Things",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "COLLEGE CONNECT",
+  "description": "COLLEGE CONNECT is a mini project that connects college students with campus resources and peers. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "PROJECT ALLOCATION SYSTEM",
+  "description": "PROJECT ALLOCATION SYSTEM is a mini project that allocates mini projects or guides to student groups. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CHATBOT",
+  "description": "CHATBOT is a mini project that converses with users and answers their queries automatically. It was developed as an academic mini project by a student team.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "DETECT VEHICLE'S LICENSE PLATE",
+  "description": "DETECT VEHICLE'S LICENSE PLATE is a mini project that detects and reads vehicle license plates from images. The project was built by a student team as part of their mini project coursework.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "SOIL TESTING",
+  "description": "SOIL TESTING is a mini project that measures soil parameters to assess soil health. It was developed as an academic mini project by a student team.",
+  "domain": "Internet of Things",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "FACE RECOGNITION ATTENDANCE SYSTEM",
+  "description": "FACE RECOGNITION ATTENDANCE SYSTEM is a mini project that marks attendance by recognizing faces through a camera. The project was built by a student team as part of their mini project coursework.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "SPORTS MANAGEMENT SYSTEM",
+  "description": "SPORTS MANAGEMENT SYSTEM is a mini project that manages sports events, teams and schedules. It also manages records, workflows and reporting for an organization.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CHAT WITH PDF",
+  "description": "CHAT WITH PDF is a mini project that lets users ask questions about the contents of PDF documents. It was created by students as their academic mini project.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "TOURS & TRAVELS",
+  "description": "TOURS & TRAVELS is a mini project that helps users plan and book travel. It also helps users plan and book tours and travel.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "TIME TABLE GENERATOR",
+  "description": "TIME TABLE GENERATOR is a mini project that generates timetables automatically from given constraints. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "PROJECTOR ALLOCATION SYSTEM",
+  "description": "PROJECTOR ALLOCATION SYSTEM is a mini project that manages booking and allocation of projectors. It was created by students as their academic mini project.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "PLACEMENT MANAGEMENT SYSTEM",
+  "description": "PLACEMENT MANAGEMENT SYSTEM is a mini project that manages campus placement drives and student records. It also manages records, workflows and reporting for an organization.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "GAS LEAKAGE SYSTEM",
+  "description": "GAS LEAKAGE SYSTEM is a mini project that detects gas leakage and raises an immediate alert. The project was built by a student team as part of their mini project coursework.",
+  "domain": "Internet of Things",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "ANDROID APPLICATION EVENT LINK",
+  "description": "ANDROID APPLICATION EVENT LINK is a mini project that runs as a native Android application. It also shares and manages event information and links.",
+  "domain": "Mobile Application Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "HYDROSOLVE: COMMUNITY WATER WATCH",
+  "description": "HYDROSOLVE: COMMUNITY WATER WATCH is a mini project that enables community monitoring of water resources. The project was built by a student team as part of their mini project coursework.",
+  "domain": "Internet of Things",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CAREERCRAFT: CAREER GUIDANCE APP",
+  "description": "CAREERCRAFT: CAREER GUIDANCE APP is a mini project that guides users in choosing career paths. It also runs as a mobile application.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "PET SIMPLIFIED",
+  "description": "PET SIMPLIFIED is a mini project that simplifies pet care information and services for pet owners. It was developed as an academic mini project by a student team.",
+  "domain": "Other",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "FACE RECOGNITION DOOR LOCK SYSTEM",
+  "description": "FACE RECOGNITION DOOR LOCK SYSTEM is a mini project that unlocks doors by recognizing authorized faces. It was developed as an academic mini project by a student team.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "NURSE APPOINTMENT SYSTEM",
+  "description": "NURSE APPOINTMENT SYSTEM is a mini project that lets patients book appointments with nurses. The project was built by a student team as part of their mini project coursework.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "COOLIE PASS",
+  "description": "COOLIE PASS is a mini project that manages passes or bookings for porters (scope inferred cautiously from the title). It was developed as an academic mini project by a student team.",
+  "domain": "Other",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "NGO COMMUNITY BASED WEBSITE",
+  "description": "NGO COMMUNITY BASED WEBSITE is a mini project that provides information and services through web pages. It was created by students as their academic mini project.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "STOCK PREDICTION APPLICATION",
+  "description": "STOCK PREDICTION APPLICATION is a mini project that forecasts stock price trends from historical market data. It also runs as a mobile application.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CROP PREDICTION USING IOT",
+  "description": "CROP PREDICTION USING IOT is a mini project that predicts crop outcomes from agricultural and sensor data. It also connects sensors and devices over the internet for monitoring and control.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "SOCIALPILOT-GENAI",
+  "description": "SOCIALPILOT-GENAI is a mini project that assists with social media content using generative AI. It also uses generative AI to create content and assist users.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "VIRTUAL CODE",
+  "description": "VIRTUAL CODE is a mini project that provides a code editor that runs in the browser. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "NGO WEBSITE",
+  "description": "NGO WEBSITE is a mini project that provides information and services through web pages. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "FITNESS WEB APP.",
+  "description": "FITNESS WEB APP. is a mini project that tracks workouts and fitness goals. It also runs in the browser as an interactive web application.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CABLE AND INTERNET PROVIDER WEBSITE",
+  "description": "CABLE AND INTERNET PROVIDER WEBSITE is a mini project that showcases plans and services of a cable and internet provider. It also provides information and services through web pages.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "JOB PORTAL FOR BLUE COLOR WORKERS",
+  "description": "JOB PORTAL FOR BLUE COLOR WORKERS is a mini project that connects job seekers with employers. It was created by students as their academic mini project.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "BLOG HUB",
+  "description": "BLOG HUB is a mini project that lets users publish and read blog posts. The project was built by a student team as part of their mini project coursework.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CAR RENTAL SYSTEM",
+  "description": "CAR RENTAL SYSTEM is a mini project that lists cars for rent and handles booking requests. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "GYM MANAGEMENT APP (FIT SYNC.)",
+  "description": "GYM MANAGEMENT APP (FIT SYNC.) is a mini project that manages gym memberships, trainers and schedules. It also runs as a mobile application.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "GYM MANAGEMENT SYSTEM",
+  "description": "GYM MANAGEMENT SYSTEM is a mini project that manages records, workflows and reporting for an organization. It also manages gym memberships, trainers and schedules.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "TASK MANAGEMENT SYSTEM",
+  "description": "TASK MANAGEMENT SYSTEM is a mini project that manages records, workflows and reporting for an organization. It also manages tasks, deadlines and team collaboration.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "AI CHAT BOT",
+  "description": "AI CHAT BOT is a mini project that converses with users and answers their queries automatically. It was created by students as their academic mini project.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "PANTRY PAL APP",
+  "description": "PANTRY PAL APP is a mini project that helps users manage pantry inventory through a mobile app. It also runs as a mobile application.",
+  "domain": "Mobile Application Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "VICHAR-VARTA",
+  "description": "VICHAR-VARTA is a mini project that is a discussion and idea-sharing platform (scope inferred cautiously from the title). It was created by students as their academic mini project.",
+  "domain": "Other",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CROP PREDICTION USING ML & IOT",
+  "description": "CROP PREDICTION USING ML & IOT is a mini project that predicts crop outcomes from agricultural and sensor data. It also connects sensors and devices over the internet for monitoring and control.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CHATCORD (SOCIALPILOT-GENAI)",
+  "description": "CHATCORD (SOCIALPILOT-GENAI) is a mini project that assists with social media content using generative AI. It also uses generative AI to create content and assist users.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "ONLINE CODE EDITOR (VIRTUAL CODE)",
+  "description": "ONLINE CODE EDITOR (VIRTUAL CODE) is a mini project that lets users write and run code online in the browser. It also provides a code editor that runs in the browser.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "GI HUB PROFILE README GENERATOR",
+  "description": "GI HUB PROFILE README GENERATOR is a mini project that generates GitHub profile README files automatically. It was created by students as their academic mini project.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "INTERNTE AND CABLE PROVIDER WEBSITE",
+  "description": "INTERNTE AND CABLE PROVIDER WEBSITE is a mini project that provides information and services through web pages. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "PEER SHARE- REAL TIME CODE EDITOR",
+  "description": "PEER SHARE- REAL TIME CODE EDITOR is a mini project that lets multiple users edit code together in real time. It was created by students as their academic mini project.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "SORTING VISUALIZER",
+  "description": "SORTING VISUALIZER is a mini project that animates sorting algorithms step by step for learning. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "SERVICE PROVIDING WEBSITE",
+  "description": "SERVICE PROVIDING WEBSITE is a mini project that lists local service providers for customers. It also provides information and services through web pages.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "BLIND SPOT DETECTION SYSTEM USING AURDINO",
+  "description": "BLIND SPOT DETECTION SYSTEM USING AURDINO is a mini project that detects vehicles in blind spots using Arduino and connected sensors. It also is built around an Arduino microcontroller with connected sensors.",
+  "domain": "Internet of Things",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "RAILWAY CONCESSION & WEBSITE",
+  "description": "RAILWAY CONCESSION & WEBSITE is a mini project that manages railway concession applications and records. It also provides information and services through web pages.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CHAT BOT EXTENSIONS",
+  "description": "CHAT BOT EXTENSIONS is a mini project that converses with users and answers their queries automatically. It was created by students as their academic mini project.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "EVENT LINK",
+  "description": "EVENT LINK is a mini project that shares and manages event information and links. It was created by students as their academic mini project.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "BFIT WEBSITE & APP",
+  "description": "BFIT WEBSITE & APP is a mini project that provides information and services through web pages. It also runs as a mobile application.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "WEATHER APP",
+  "description": "WEATHER APP is a mini project that shows weather forecasts for chosen locations. It also runs as a mobile application.",
+  "domain": "Mobile Application Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "ATTENDACE",
+  "description": "ATTENDACE is a mini project that records and tracks attendance digitally. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "HEALTHHIVE",
+  "description": "HEALTHHIVE is a mini project that is a health-related information and services app (scope inferred cautiously from the title). It was developed as an academic mini project by a student team.",
+  "domain": "Other",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "BLOGGERS STOP",
+  "description": "BLOGGERS STOP is a mini project that lets users publish and read blog posts. The project was built by a student team as part of their mini project coursework.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "STUDENT MENTORSHIP SYSTEM",
+  "description": "STUDENT MENTORSHIP SYSTEM is a mini project that connects students with mentors and tracks mentoring. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "TRAVELGOO",
+  "description": "TRAVELGOO is a mini project that helps users plan and book travel. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "INTERNSHIP PORTAL MANAGMENT SYSTEM",
+  "description": "INTERNSHIP PORTAL MANAGMENT SYSTEM is a mini project that lists internships and manages student applications. It was created by students as their academic mini project.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "EMPOWER U MOBILE APPLICATION",
+  "description": "EMPOWER U MOBILE APPLICATION is a mini project that runs as an installable app on smartphones. It also is a mobile application aimed at user empowerment.",
+  "domain": "Mobile Application Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "DESKTOP ASSISTANT",
+  "description": "DESKTOP ASSISTANT is a mini project that responds to voice or text commands on the desktop. It was developed as an academic mini project by a student team.",
+  "domain": "Other",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "ONLINE FOOD ORDERING SYSTEM (EAT AND GREET)",
+  "description": "ONLINE FOOD ORDERING SYSTEM (EAT AND GREET) is a mini project that lets customers order food online from listed outlets. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "INVOICE GENERATOR",
+  "description": "INVOICE GENERATOR is a mini project that creates invoices from entered billing details. It was created by students as their academic mini project.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "PLACEMENT CELL",
+  "description": "PLACEMENT CELL is a mini project that supports campus placement cell activities and records. The project was built by a student team as part of their mini project coursework.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "RECOMMENDATION SYATEM",
+  "description": "RECOMMENDATION SYATEM is a mini project that recommends relevant items to users based on their preferences. The project was built by a student team as part of their mini project coursework.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "FUNDIT (PLATFORM FOR STARUPS , IDEAS & BLOCKCHAIN COMPAIGN)",
+  "description": "FUNDIT (PLATFORM FOR STARUPS , IDEAS & BLOCKCHAIN COMPAIGN) is a mini project that records campaigns or transactions on a blockchain. It also runs startup and idea crowdfunding campaigns on blockchain.",
+  "domain": "Blockchain",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "ETHERUM COIN TRANSFER WALLET",
+  "description": "ETHERUM COIN TRANSFER WALLET is a mini project that transfers Ethereum coins between wallets. It also manages blockchain wallets and transfers.",
+  "domain": "Blockchain",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "REAL TIME SIGN LANGUAGE DETECTION",
+  "description": "REAL TIME SIGN LANGUAGE DETECTION is a mini project that detects sign language gestures in real time. It also detects target objects or events from input data.",
+  "domain": "Artificial Intelligence and Machine Learning",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "STUDENT RESULT MANAGEMENT SYSTEM",
+  "description": "STUDENT RESULT MANAGEMENT SYSTEM is a mini project that manages student results and report cards. It also manages records, workflows and reporting for an organization.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "WEBSITE DEVELOPMENT FOR NGO",
+  "description": "WEBSITE DEVELOPMENT FOR NGO is a mini project that provides information and services through web pages. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "GYM WEBSITE",
+  "description": "GYM WEBSITE is a mini project that provides information and services through web pages. It also manages gym memberships, trainers and schedules.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "REFURBISHMENT ELECTRONIC SYSTEM",
+  "description": "REFURBISHMENT ELECTRONIC SYSTEM is a mini project that manages refurbishment of electronic items (scope inferred cautiously from the title). It was developed as an academic mini project by a student team.",
+  "domain": "Other",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CAR E-SHOWROOM",
+  "description": "CAR E-SHOWROOM is a mini project that showcases vehicles online like a digital showroom. It was created by students as their academic mini project.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "GRAPHICAL PASSWORD AUTHENTICATION",
+  "description": "GRAPHICAL PASSWORD AUTHENTICATION is a mini project that authenticates users with image-based graphical passwords. It also verifies user identity through a secure login mechanism.",
+  "domain": "Cybersecurity",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "VEHICLE RENTAL WEBSIE",
+  "description": "VEHICLE RENTAL WEBSIE is a mini project that rents vehicles through an online system. It was developed as an academic mini project by a student team.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "MODERNIZED ATTENDANCE MANAGEMENT SYSTEM",
+  "description": "MODERNIZED ATTENDANCE MANAGEMENT SYSTEM is a mini project that records and manages attendance with a digital workflow. It also manages records, workflows and reporting for an organization.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "EXPENSE TRACKER",
+  "description": "EXPENSE TRACKER is a mini project that tracks daily expenses and summarizes spending. It was created by students as their academic mini project.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ },
+ {
+  "title": "CHROME EXTENSION",
+  "description": "CHROME EXTENSION is a mini project that adds new features to the Chrome browser. The project was built by a student team as part of their mini project coursework.",
+  "domain": "Web Development",
+  "academic_year": "2023-2024"
+ }
+]
