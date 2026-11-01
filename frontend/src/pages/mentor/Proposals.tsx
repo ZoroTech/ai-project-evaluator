@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import MentorProposalDetail from "../../components/MentorProposalDetail";
 import ReviewModal from "../../components/ReviewModal";
 import { get, type Group, type Project } from "../../lib/api";
-import { Badge, Btn, Card, Empty, Field, Input, LoadingOrError, Page, Select, useApi } from "../../components/ui";
+import { yearFilterOptions, yearLabelWithCode, yearOfProject } from "../../lib/years";
+import { Badge, Btn, Empty, Field, Input, LoadingOrError, Page, Select, useApi } from "../../components/ui";
 
 const DOMAINS = [
   "Artificial Intelligence & Machine Learning",
@@ -14,11 +15,27 @@ const DOMAINS = [
   "Other / Interdisciplinary",
 ];
 
+/**
+ * The central proposals table — the most important mentor page. ALL
+ * proposals from ALL assigned groups in one place: the mentor never picks
+ * a group first (10 groups x 3 proposals = up to 30 rows). Columns: title,
+ * group number, group leader, year of study, domain, submission date, AI
+ * similarity score, status, actions. Filters: year of study, group number,
+ * status, domain, submission date range, plus title search.
+ *
+ * Similarity honesty note: the stored similarity_score is only shown when
+ * a flow actually set it (no flow currently does — it stays 0). The real
+ * advisory analysis is computed live in the detail view (TOP 4 historical
+ * matches from the existing engine), never invented for the table.
+ */
 export default function MentorProposals() {
   const [query, setQuery] = useState("");
   const [groupId, setGroupId] = useState("");
+  const [year, setYear] = useState("");
   const [status, setStatus] = useState("");
   const [domain, setDomain] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [sort, setSort] = useState("newest");
   const [detail, setDetail] = useState<Project | null>(null);
   const [reviewing, setReviewing] = useState<Project | null>(null);
@@ -39,27 +56,41 @@ export default function MentorProposals() {
       list = list.filter((p) => p.title.toLowerCase().includes(q));
     }
     if (groupId) list = list.filter((p) => String(groupOf(p)?.id) === groupId);
+    if (year) list = list.filter((p) => yearOfProject(p) === year);
     if (status) list = list.filter((p) => p.status === status);
     if (domain) list = list.filter((p) => p.domain === domain);
+    if (fromDate) list = list.filter((p) => p.created_at.slice(0, 10) >= fromDate);
+    if (toDate) list = list.filter((p) => p.created_at.slice(0, 10) <= toDate);
     list.sort((a, b) => sort === "oldest"
       ? a.created_at.localeCompare(b.created_at)
       : b.created_at.localeCompare(a.created_at));
     return list;
-  }, [data, query, groupId, status, domain, sort]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, query, groupId, year, status, domain, fromDate, toDate, sort]);
 
   const domainsInUse = useMemo(() => {
     const set = new Set(data?.projects.map((p) => p.domain) || []);
     return DOMAINS.filter((d) => set.has(d)).concat([...set].filter((d) => !DOMAINS.includes(d)));
   }, [data]);
 
+  const terminal = (p: Project) => ["approved", "rejected", "not_selected"].includes(p.status);
+
   return (
-    <Page title="Proposal Reviews" subtitle="Only proposals from groups assigned to you. Approving creates the six milestones and the evaluation rubric automatically, and only one proposal per group can be approved.">
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    <Page title="Project Proposals" subtitle="Every proposal from every group assigned to you, in one table — no group selection needed. Approving links the project to its existing group and closes the group's other proposals as Not Selected; only one proposal per group can be approved.">
+      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Search by title"><Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search proposals…" /></Field>
-        <Field label="Group">
+        <Field label="Group number">
           <Select value={groupId} onChange={(e) => setGroupId(e.target.value)}>
             <option value="">All groups</option>
-            {data?.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            {data?.groups.map((g) => <option key={g.id} value={g.id}>Group #{g.id} — {g.name}</option>)}
+          </Select>
+        </Field>
+        <Field label="Year of study">
+          <Select value={year} onChange={(e) => setYear(e.target.value)}>
+            <option value="">All years</option>
+            {data && yearFilterOptions(data.groups).filter((o) => o.value !== "ALL").map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
           </Select>
         </Field>
         <Field label="Status">
@@ -79,6 +110,8 @@ export default function MentorProposals() {
             {domainsInUse.map((d) => <option key={d} value={d}>{d}</option>)}
           </Select>
         </Field>
+        <Field label="Submitted from"><Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} /></Field>
+        <Field label="Submitted to"><Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} /></Field>
         <Field label="Sort by submission date">
           <Select value={sort} onChange={(e) => setSort(e.target.value)}>
             <option value="newest">Newest first</option>
@@ -90,40 +123,59 @@ export default function MentorProposals() {
         {data && (filtered.length === 0 ? (
           <Empty title="No proposals match" hint="Pending proposals from your assigned groups appear here." />
         ) : (
-          <div className="flex flex-col gap-4">
-            {filtered.map((p) => {
-              const g = groupOf(p);
-              const leader = p.members.find((m) => m.is_leader);
-              return (
-                <Card key={p.id}>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="font-display text-base font-semibold text-slate-900">{p.title}</h3>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        {g?.name || "—"} · Leader: {leader?.student_name || "—"} · {p.domain} · Submitted {new Date(p.created_at).toLocaleDateString()}
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        Team: {p.members.map((m) => m.student_name || `#${m.student_id}`).join(", ") || "—"}
-                        {p.similarity_score > 0 ? ` · Archive similarity ${p.similarity_score.toFixed(1)}%` : ""}
-                      </p>
-                    </div>
-                    <Badge value={p.status} />
-                  </div>
-                  <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-slate-500">{p.description}</p>
-                  {p.feedback && (
-                    <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
-                      <span className="font-medium text-slate-900">Your feedback: </span>{p.feedback}
-                    </p>
-                  )}
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <Btn variant="outline" onClick={() => setDetail(p)}>View details</Btn>
-                    <Btn onClick={() => setReviewing(p)}>
-                      {p.status === "pending" ? "Review proposal" : "Update review"}
-                    </Btn>
-                  </div>
-                </Card>
-              );
-            })}
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+            <table className="w-full min-w-[900px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500">
+                  <th className="px-4 py-3 font-medium">Title</th>
+                  <th className="px-4 py-3 font-medium">Group</th>
+                  <th className="px-4 py-3 font-medium">Leader</th>
+                  <th className="px-4 py-3 font-medium">Year</th>
+                  <th className="px-4 py-3 font-medium">Domain</th>
+                  <th className="px-4 py-3 font-medium">Submitted</th>
+                  <th className="px-4 py-3 font-medium">AI similarity</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((p) => {
+                  const g = groupOf(p);
+                  const leader = p.members.find((m) => m.is_leader);
+                  const py = yearOfProject(p);
+                  return (
+                    <tr key={p.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-slate-900">{p.title}</p>
+                        <p className="mt-0.5 line-clamp-2 max-w-md text-xs leading-relaxed text-slate-500">{p.description}</p>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">{g ? `#${g.id}` : "—"}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">{leader?.student_name || "—"}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">{py ? yearLabelWithCode(py) : "—"}</td>
+                      <td className="px-4 py-3 text-slate-700">{p.domain}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">{new Date(p.created_at).toLocaleDateString()}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">{p.similarity_score > 0 ? `${p.similarity_score.toFixed(1)}%` : "—"}</td>
+                      <td className="px-4 py-3"><Badge value={p.status} /></td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <div className="flex gap-2">
+                          <Btn variant="outline" onClick={() => setDetail(p)}>View details</Btn>
+                          {!terminal(p) && (
+                            <Btn onClick={() => setReviewing(p)}>
+                              {p.status === "pending" ? "Review" : "Update review"}
+                            </Btn>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500">
+              AI similarity is computed live in each proposal’s detail view (TOP 4 historical
+              matches, advisory only). The column shows a stored score when one exists; “—”
+              means no score was stored for that proposal.
+            </p>
           </div>
         ))}
       </LoadingOrError>

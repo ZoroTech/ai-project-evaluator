@@ -17,6 +17,37 @@ function load(): DemoState {
     if (raw) {
       const parsed = JSON.parse(raw) as DemoState;
       if (parsed && parsed.version === 1 && Array.isArray(parsed.projects)) {
+        // Backfill fields added by the mentor redesign, so a persisted
+        // state from before the redesign keeps working instead of being
+        // discarded: empty review/evaluation collections, and member
+        // student details (year/roll/branch/division) derived from the
+        // student profiles. The version stays 1 on purpose — wiping the
+        // user's demo state on upgrade would be worse than backfilling.
+        parsed.proposalReviews ??= [];
+        parsed.finalEvaluations ??= [];
+        const byId = new Map((parsed.students || []).map((s) => [s.id, s]));
+        for (const g of parsed.groups || []) {
+          for (const m of g.members || []) {
+            const s = byId.get(m.student_id);
+            if (s) {
+              m.student_year ??= s.year ?? null;
+              m.roll_number ??= s.roll_number ?? null;
+              m.branch ??= s.branch ?? null;
+              m.division ??= s.division ?? null;
+            }
+          }
+        }
+        for (const p of parsed.projects || []) {
+          for (const m of p.members || []) {
+            const s = byId.get(m.student_id);
+            if (s) {
+              m.student_year ??= s.year ?? null;
+              m.roll_number ??= s.roll_number ?? null;
+              m.branch ??= s.branch ?? null;
+              m.division ??= s.division ?? null;
+            }
+          }
+        }
         state = parsed;
         return state;
       }

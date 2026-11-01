@@ -188,3 +188,48 @@ def test_tfidf_similarity_scores_are_real():
     assert scores[1] < 0.1
     empty = _tfidf_description_scores("the and of", [SimpleNamespace(description="the of")])
     assert empty == [0.0]
+
+
+def test_final_evaluation_criteria():
+    """Mentor final evaluation: 7 scored criteria x 1-10 = 70 total.
+    Overall Remarks is free text, deliberately NOT a scored criterion,
+    and the criteria are not presented as an official college rubric."""
+    from app import models
+    assert models.FINAL_EVALUATION_CRITERIA == [
+        "Problem Definition", "Innovation", "Technical Implementation",
+        "Functionality", "Complexity", "Documentation", "Presentation",
+    ]
+    assert len(set(models.FINAL_EVALUATION_CRITERIA)) == 7
+    assert models.FINAL_EVALUATION_MIN_SCORE == 1
+    assert models.FINAL_EVALUATION_MAX_SCORE == 10
+    assert models.FINAL_EVALUATION_TOTAL == 70
+    assert "Overall Remarks" not in models.FINAL_EVALUATION_CRITERIA
+
+
+def test_review_feedback_rules():
+    """Decline and reject require a reason (the student needs to know what
+    to fix, and a rejection permanently closes the proposal). Approve and
+    under-review may carry feedback but don't require it."""
+    from app import models
+    from app.api.projects import validate_review_feedback
+    with pytest.raises(ValueError, match="requires feedback"):
+        validate_review_feedback(models.ProjectStatus.declined, None)
+    with pytest.raises(ValueError, match="requires feedback"):
+        validate_review_feedback(models.ProjectStatus.rejected, "   ")
+    assert validate_review_feedback(models.ProjectStatus.declined, "  Narrow the scope. ") == "Narrow the scope."
+    assert validate_review_feedback(models.ProjectStatus.approved, None) is None
+    assert validate_review_feedback(models.ProjectStatus.approved, "") is None
+    assert validate_review_feedback(models.ProjectStatus.under_review, "Looking good") == "Looking good"
+
+
+def test_proposal_detail_fields_parse():
+    """New optional proposal detail fields parse, and old clients that
+    don't send them still validate (detail fields never gate submission)."""
+    from app import schemas
+    p = schemas.ProjectCreate(title="T", description="D", domain="Web Development",
+                              problem_statement="P", technologies="React")
+    assert p.problem_statement == "P"
+    assert p.proposed_solution is None
+    assert schemas.ProjectCreate(title="T", description="D", domain="Web Development").technologies is None
+    fe = schemas.FinalEvaluationUpdate(scores={"Innovation": 8}, overall_remarks="Good", submit=True)
+    assert fe.scores["Innovation"] == 8 and fe.submit is True

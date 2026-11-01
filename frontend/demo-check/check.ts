@@ -245,6 +245,83 @@ async function main() {
   await expectErr(req("PUT", "/projects/30", zoyaT.access_token, { title: "Quiz App v2", description: "Another quiz app.", domain: "Web Development" }), 400, "rejected proposal cannot be resubmitted");
   await expectErr(req("POST", "/groups/1/members", nehaT.access_token, { student_id: 39 }), 403, "mentor cannot add students to a group");
 
+  console.log("-- 13. Mentor redesign: multi-year filters, similarity top-4, review history, milestone create, final evaluation, notifications --");
+  // Multi-year supervision: Neha mentors Alpha Coders (TE) + Data Dynamos (SE).
+  const nehaYearGroups = await req("GET", "/groups?year_of_study=TE", nehaT.access_token) as { id: number }[];
+  ok(nehaYearGroups.length === 1 && nehaYearGroups[0].id === 1, "year filter TE returns only Neha's TE group");
+  const nehaSEGroups = await req("GET", "/groups?year_of_study=SE", nehaT.access_token) as { id: number }[];
+  ok(nehaSEGroups.length === 1 && nehaSEGroups[0].id === 7, "year filter SE returns only Neha's SE group");
+  ok(nehaGroups[0] && (await req("GET", "/groups", nehaT.access_token) as { members: { student_year: string }[] }[])
+    .every((g) => g.members.every((m) => !!m.student_year)), "group members carry year of study");
+  const nehaSEProjects = await req("GET", "/projects?year_of_study=SE", nehaT.access_token) as { id: number }[];
+  ok(nehaSEProjects.length === 1 && nehaSEProjects[0].id === 27, "project year filter SE returns Neha's SE proposal");
+  const nehaGroup7 = await req("GET", "/projects?group_id=7", nehaT.access_token) as { group_id: number }[];
+  ok(nehaGroup7.length === 1 && nehaGroup7.every((p) => p.group_id === 7), "group_id filter returns only that group's proposals");
+
+  // Similarity: TOP 4 historical matches with year + description, ranked; unassigned mentor blocked.
+  const top4 = await req("GET", "/projects/21/similar?limit=4&historical_only=true", nehaT.access_token) as
+    { project_id: number; description_similarity: number; academic_year: string | null; description: string | null; is_historical: boolean }[];
+  ok(top4.length <= 4 && top4.every((s) => s.is_historical && s.description_similarity > 0 && !!s.academic_year && !!s.description),
+    "similar top-4: historical only, scored, with year + description");
+  ok(top4.every((s, i) => i === 0 || top4[i - 1].description_similarity >= s.description_similarity), "similar top-4 ranked highest first");
+  await expectErr(req("GET", "/projects/21/similar?limit=4&historical_only=true", kunalT.access_token), 403, "unassigned mentor cannot read similar projects");
+
+  // Review history: decline requires feedback; history survives resubmission.
+  const rahulT = demoLogin("rahul.deshpande@demo.com", "Demo@123");
+  const dyn = await req("POST", "/projects", rahulT.access_token, { title: "Hostel Mess Feedback Board", description: "A board where hostel residents rate daily mess meals and suggest menu changes.", domain: "Web Development" }) as { id: number; status: string };
+  ok(dyn.status === "pending", "second Data Dynamos proposal submits");
+  await expectErr(req("POST", `/projects/${dyn.id}/review`, nehaT.access_token, { status: "declined" }), 400, "decline without feedback refused");
+  await req("POST", `/projects/${dyn.id}/review`, nehaT.access_token, { status: "declined", feedback: "Narrow it to one hostel's mess first." });
+  const reviewsBefore = await req("GET", `/projects/${dyn.id}/reviews`, nehaT.access_token) as { status: string; feedback: string }[];
+  ok(reviewsBefore.length === 1 && reviewsBefore[0].status === "declined" && reviewsBefore[0].feedback === "Narrow it to one hostel's mess first.", "decline recorded in review history");
+  await req("PUT", `/projects/${dyn.id}`, rahulT.access_token, { title: "Hostel Mess Feedback Board", description: "A board where one hostel's residents rate daily mess meals and suggest menu changes.", domain: "Web Development" });
+  const reviewsAfter = await req("GET", `/projects/${dyn.id}/reviews`, nehaT.access_token) as { status: string }[];
+  ok(reviewsAfter.length === 1 && reviewsAfter[0].status === "declined", "review history preserved across resubmission");
+
+  // Milestone create: assigned mentor can add, unassigned cannot, pending project cannot.
+  const added = await req("POST", "/projects/21/milestones", nehaT.access_token, { phase: "Final demo rehearsal", notes: "Practice run before the viva." }) as { phase: string; order_index: number };
+  ok(added.phase === "Final demo rehearsal", "mentor adds a custom milestone");
+  const msAfter = await req("GET", "/projects/21/milestones", nehaT.access_token) as { phase: string }[];
+  ok(msAfter.length === 7 && msAfter.some((m) => m.phase === "Final demo rehearsal"), "milestone list grows to 7");
+  await expectErr(req("POST", "/projects/21/milestones", kunalT.access_token, { phase: "Nope" }), 403, "unassigned mentor cannot add milestones");
+  await expectErr(req("POST", "/projects/27/milestones", nehaT.access_token, { phase: "Too early" }), 400, "milestones cannot be added before approval");
+
+  // Final evaluation: criteria, draft, submit with computed total, scoping, validation.
+  const feDetail = await req("GET", "/projects/21/final-evaluation", nehaT.access_token) as
+    { criteria: string[]; total_max: number; evaluation: { status: string; scores: { criterion: string; score: number | null }[] } | null };
+  ok(feDetail.criteria.length === 7 && feDetail.total_max === 70 && feDetail.evaluation?.status === "draft",
+    "final evaluation detail: 7 criteria, total 70, seeded draft present");
+  const feDraft = await req("PUT", "/projects/21/final-evaluation", nehaT.access_token,
+    { scores: { Documentation: 8 }, submit: false }) as { status: string; total: number };
+  ok(feDraft.status === "draft" && feDraft.total === 23, "draft save keeps draft status and recomputes total");
+  const feSubmitted = await req("PUT", "/projects/21/final-evaluation", nehaT.access_token,
+    { scores: { "Problem Definition": 8, Innovation: 7, "Technical Implementation": 8, Functionality: 8, Complexity: 7, Documentation: 8, Presentation: 9 }, submit: true }) as
+    { status: string; total: number; percent: number };
+  ok(feSubmitted.status === "submitted" && feSubmitted.total === 55 && feSubmitted.percent === 78.6,
+    "final submit totals 55/70 (78.6%)");
+  const feList = await req("GET", "/projects/final-evaluations", nehaT.access_token) as { project_id: number; teacher_id: number; status: string }[];
+  ok(feList.some((e) => e.project_id === 21 && e.status === "submitted") && feList.every((e) => e.teacher_id === 1),
+    "mentor final-evaluation list is own-groups only and includes the submission");
+  await expectErr(req("PUT", "/projects/21/final-evaluation", kunalT.access_token, { scores: { Innovation: 5 } }), 403, "unassigned mentor cannot evaluate");
+  await expectErr(req("PUT", "/projects/27/final-evaluation", nehaT.access_token, { scores: { Innovation: 5 }, submit: true }), 400, "final evaluation requires an approved project");
+  await expectErr(req("PUT", "/projects/21/final-evaluation", nehaT.access_token, { scores: { Innovation: 11 } }), 400, "score above 10 refused");
+  await expectErr(req("PUT", "/projects/21/final-evaluation", nehaT.access_token, { scores: { "Not a criterion": 5 } }), 400, "unknown criterion refused");
+
+  // Notifications: unread-only + kind filters, mark read, mark all read.
+  const nehaNotes = await req("GET", "/notifications/mine?unread_only=true", nehaT.access_token) as { is_read: boolean }[];
+  ok(nehaNotes.every((n) => !n.is_read), "unread-only returns only unread notifications");
+  const nehaUploads = await req("GET", "/notifications/mine?kind=upload", nehaT.access_token) as { kind: string }[];
+  ok(nehaUploads.every((n) => n.kind === "upload"), "kind filter returns only uploads");
+  const allMine = await req("GET", "/notifications/mine?limit=200", nehaT.access_token) as { id: number; is_read: boolean }[];
+  if (allMine.length > 0) {
+    await req("PUT", `/notifications/${allMine[0].id}/read`, nehaT.access_token, {});
+    const afterOne = await req("GET", "/notifications/mine?limit=200", nehaT.access_token) as { id: number; is_read: boolean }[];
+    ok(afterOne.find((n) => n.id === allMine[0].id)?.is_read === true, "single notification marked read");
+  }
+  await req("PUT", "/notifications/read-all", nehaT.access_token, {});
+  const unreadAfterAll = await req("GET", "/notifications/mine?unread_only=true", nehaT.access_token) as unknown[];
+  ok(unreadAfterAll.length === 0, "mark all read clears the unread list");
+
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

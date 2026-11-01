@@ -140,6 +140,12 @@ class ProjectCreate(BaseModel):
     title: str
     description: str
     domain: str
+    # Optional detail fields (mentor redesign). Extra context for the
+    # mentor's review only — never used to auto-reject a proposal.
+    problem_statement: Optional[str] = None
+    proposed_solution: Optional[str] = None
+    technologies: Optional[str] = None
+    expected_outcomes: Optional[str] = None
 
     @field_validator("domain", mode="after")
     @classmethod
@@ -156,6 +162,10 @@ class ProjectResubmit(BaseModel):
     title: str
     description: str
     domain: Optional[str] = None
+    problem_statement: Optional[str] = None
+    proposed_solution: Optional[str] = None
+    technologies: Optional[str] = None
+    expected_outcomes: Optional[str] = None
 
     @field_validator("domain", mode="after")
     @classmethod
@@ -211,6 +221,13 @@ class ProjectMemberOut(BaseModel):
     student_id: int
     is_leader: bool
     student_name: Optional[str] = None
+    # Year of study comes from the student profile (FE/SE/TE/BE). Exposed
+    # on members so a group's year can be derived without extra calls —
+    # groups carry no year column of their own.
+    student_year: Optional[str] = None
+    roll_number: Optional[str] = None
+    branch: Optional[str] = None
+    division: Optional[str] = None
 
 
 class ProjectOut(BaseModel):
@@ -218,6 +235,10 @@ class ProjectOut(BaseModel):
     id: int
     title: str
     description: str
+    problem_statement: Optional[str] = None
+    proposed_solution: Optional[str] = None
+    technologies: Optional[str] = None
+    expected_outcomes: Optional[str] = None
     domain: str
     status: ProjectStatus
     feedback: Optional[str]
@@ -252,6 +273,14 @@ class MilestoneOut(BaseModel):
 
 class MilestoneUpdate(BaseModel):
     status: MilestoneStatus
+    notes: Optional[str] = None
+
+
+class MilestoneCreate(BaseModel):
+    """Mentor (or student) adds a custom milestone/task to an approved
+    project. The phase is free text so mentors can add work the six
+    seeded phases don't cover; order_index is assigned server-side."""
+    phase: str
     notes: Optional[str] = None
 
 
@@ -295,6 +324,72 @@ class SimilarProjectOut(BaseModel):
     description_similarity: float
     code_similarity: Optional[float] = None
     source: str = "similarity"
+    # Added by the mentor redesign so the proposal detail can show the
+    # TOP matches with year and description, not just title/domain/score.
+    academic_year: Optional[str] = None
+    semester: Optional[str] = None
+    description: Optional[str] = None
+    is_historical: bool = False
+
+
+class ProposalReviewOut(BaseModel):
+    """One preserved review decision. The project row keeps only the
+    latest feedback; this table is the full history (including the
+    declined-feedback snapshot taken when a proposal is resubmitted)."""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    reviewer_id: Optional[int] = None
+    reviewer_name: Optional[str] = None
+    status: str
+    feedback: Optional[str] = None
+    created_at: datetime.datetime
+
+
+class FinalEvaluationScoreOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    criterion: str
+    score: Optional[float] = None
+
+
+class FinalEvaluationOut(BaseModel):
+    """Mentor final evaluation for one approved project. Criteria are the
+    configurable FINAL_EVALUATION_CRITERIA (7 x 1-10, total 70); overall
+    remarks are free text, not a scored criterion. This is a mentor
+    workflow, not an official college rubric — the UI says so."""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    teacher_id: int
+    status: str
+    overall_remarks: Optional[str] = None
+    submitted_at: Optional[datetime.datetime] = None
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+    scores: List[FinalEvaluationScoreOut] = []
+    total: float = 0.0
+    percent: float = 0.0
+    total_max: int = 70
+
+
+class FinalEvaluationUpdate(BaseModel):
+    """Scores keyed by criterion name; unknown criteria and out-of-range
+    scores are rejected server-side. submit=True moves a draft to
+    submitted (sets submitted_at); submitting again just updates."""
+    scores: dict = Field(default_factory=dict)
+    overall_remarks: Optional[str] = None
+    submit: bool = False
+
+
+class FinalEvaluationDetail(BaseModel):
+    """What the mentor Final Evaluation page loads for one project: the
+    configurable criteria plus the mentor's existing evaluation, if any.
+    Unscored criteria simply have no row yet — the page merges them."""
+    criteria: List[str] = []
+    score_min: int = 1
+    score_max: int = 10
+    total_max: int = 70
+    evaluation: Optional[FinalEvaluationOut] = None
 
 
 class ProjectUploadOut(BaseModel):
@@ -333,6 +428,11 @@ class GroupMemberOut(BaseModel):
     student_id: int
     is_leader: bool
     student_name: Optional[str] = None
+    # Year of study from the student profile — see ProjectMemberOut.
+    student_year: Optional[str] = None
+    roll_number: Optional[str] = None
+    branch: Optional[str] = None
+    division: Optional[str] = None
 
 
 class GroupOut(BaseModel):

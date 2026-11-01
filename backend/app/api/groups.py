@@ -151,10 +151,15 @@ def generate_groups(
 def list_groups(
     status: Optional[str] = None,
     batch: Optional[str] = None,
+    year_of_study: Optional[str] = None,
     user: models.User = Depends(require_role(
         models.UserRole.coordinator, models.UserRole.admin, models.UserRole.teacher)),
     db: Session = Depends(get_db),
 ):
+    """Mentor scoping is unchanged (teachers see only their own groups).
+    year_of_study filters by members' year of study (StudentProfile.year) —
+    groups carry no year column, and this is NOT the academic session
+    (Group.academic_year, e.g. "2026-2027")."""
     q = db.query(models.Group)
     if user.role == models.UserRole.teacher:
         teacher = db.query(models.TeacherProfile).filter(models.TeacherProfile.user_id == user.id).first()
@@ -165,6 +170,14 @@ def list_groups(
         q = q.filter(models.Group.status == status)
     if batch:
         q = q.filter(models.Group.batch == batch)
+    if year_of_study:
+        member_group_ids = (
+            db.query(models.GroupMember.group_id)
+            .join(models.StudentProfile, models.StudentProfile.id == models.GroupMember.student_id)
+            .filter(models.StudentProfile.year == year_of_study)
+            .subquery()
+        )
+        q = q.filter(models.Group.id.in_(member_group_ids))
     return q.order_by(models.Group.created_at.desc()).all()
 
 

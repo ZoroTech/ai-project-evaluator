@@ -2,6 +2,7 @@ import { useState } from "react";
 import { get, type Group, type Milestone, type Project, type Upload } from "../lib/api";
 import { downloadUpload } from "../lib/download";
 import { isMilestoneOverdue, milestoneProgress } from "../lib/milestones";
+import { yearLabelWithCode, yearOfGroup } from "../lib/years";
 import { Badge, Btn, Empty, LoadingOrError, Modal, useApi, useToast } from "./ui";
 
 /** Read-only detail view of one mentor-assigned group: members, academic
@@ -27,6 +28,8 @@ export default function MentorGroupDetail({ group, projects, onClose }: {
   }, [selected?.id]);
 
   const leader = group.members.find((m) => m.is_leader);
+  const groupYear = yearOfGroup(group);
+  const approved = linked.find((p) => p.status === "approved") ?? null;
 
   return (
     <Modal title={`${group.name} — Group #${group.id}`} onClose={onClose}>
@@ -36,20 +39,48 @@ export default function MentorGroupDetail({ group, projects, onClose }: {
           <p><span className="text-slate-500">Batch: </span><span className="text-slate-900">{group.batch}</span></p>
           <p><span className="text-slate-500">Division: </span><span className="text-slate-900">{group.division || "—"}</span></p>
           <p><span className="text-slate-500">Semester: </span><span className="text-slate-900">{group.semester || "—"}</span></p>
-          <p><span className="text-slate-500">Academic year: </span><span className="text-slate-900">{group.academic_year || "—"}</span></p>
+          {/* Year of study (derived from members) is NOT the academic session. */}
+          <p><span className="text-slate-500">Year of study: </span><span className="text-slate-900">{groupYear ? yearLabelWithCode(groupYear) : (group.members.length ? "Mixed years" : "—")}</span></p>
+          <p><span className="text-slate-500">Academic session: </span><span className="text-slate-900">{group.academic_year || "—"}</span></p>
           <p><span className="text-slate-500">Leader: </span><span className="text-slate-900">{leader?.student_name || "—"}</span></p>
+          <p><span className="text-slate-500">Mentor: </span><span className="text-slate-900">{group.mentor_name || "—"}</span></p>
         </div>
 
         <div>
           <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-500">Members ({group.members.length})</p>
           <div className="grid gap-2 sm:grid-cols-2">
             {group.members.map((m) => (
-              <div key={m.student_id} className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5">
-                <span className="text-sm text-slate-900">{m.student_name || `Student #${m.student_id}`}</span>
+              <div key={m.student_id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-sm text-slate-900">{m.student_name || `Student #${m.student_id}`}</p>
+                  <p className="text-xs text-slate-500">
+                    {[m.roll_number, m.student_year ? yearLabelWithCode(m.student_year) : null, m.branch, m.division ? `Division ${m.division}` : null].filter(Boolean).join(" · ") || "—"}
+                  </p>
+                </div>
                 {m.is_leader && <Badge value="leader" />}
               </div>
             ))}
           </div>
+        </div>
+
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-500">Project information</p>
+          {approved ? (
+            <div className="rounded-xl border border-slate-200 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-slate-900">{approved.title}</span>
+                <Badge value={approved.status} />
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">{approved.domain}{approved.reviewed_at ? ` · Approved ${new Date(approved.reviewed_at).toLocaleDateString()}` : ""}</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{approved.description}</p>
+              {approved.feedback && <p className="mt-1.5 text-sm text-slate-500">Mentor feedback: {approved.feedback}</p>}
+            </div>
+          ) : (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              Awaiting project approval — this group has no approved project yet, so milestones,
+              documents and final evaluation cannot be managed for it.
+            </p>
+          )}
         </div>
 
         <div>

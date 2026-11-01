@@ -58,6 +58,12 @@ export default function Proposal() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [domain, setDomain] = useState("");
+  // Optional detail fields for the mentor's proposal detail view. They
+  // give the mentor more to review; they never gate submission.
+  const [problem, setProblem] = useState("");
+  const [solution, setSolution] = useState("");
+  const [tech, setTech] = useState("");
+  const [outcomes, setOutcomes] = useState("");
   const [checking, setChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [similar, setSimilar] = useState<SimilarResponse | null>(null);
@@ -65,6 +71,10 @@ export default function Proposal() {
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editDomain, setEditDomain] = useState("");
+  const [editProblem, setEditProblem] = useState("");
+  const [editSolution, setEditSolution] = useState("");
+  const [editTech, setEditTech] = useState("");
+  const [editOutcomes, setEditOutcomes] = useState("");
 
   const group = data?.group || null;
   const proposals = data?.projects || [];
@@ -98,9 +108,16 @@ export default function Proposal() {
     }
     setSubmitting(true);
     try {
-      await post("/projects", { title, description, domain });
+      await post("/projects", {
+        title, description, domain,
+        problem_statement: problem.trim() || null,
+        proposed_solution: solution.trim() || null,
+        technologies: tech.trim() || null,
+        expected_outcomes: outcomes.trim() || null,
+      });
       toast("Proposal submitted for mentor review", "success");
-      setTitle(""); setDescription(""); setDomain(""); setSimilar(null);
+      setTitle(""); setDescription(""); setDomain("");
+      setProblem(""); setSolution(""); setTech(""); setOutcomes(""); setSimilar(null);
       reload();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Submission failed", "error");
@@ -114,6 +131,10 @@ export default function Proposal() {
     setEditTitle(p.title);
     setEditDescription(p.description);
     setEditDomain(p.domain);
+    setEditProblem(p.problem_statement || "");
+    setEditSolution(p.proposed_solution || "");
+    setEditTech(p.technologies || "");
+    setEditOutcomes(p.expected_outcomes || "");
   };
 
   const submitEdit = async (p: Project) => {
@@ -122,7 +143,13 @@ export default function Proposal() {
       return;
     }
     try {
-      await put(`/projects/${p.id}`, { title: editTitle, description: editDescription, domain: editDomain });
+      await put(`/projects/${p.id}`, {
+        title: editTitle, description: editDescription, domain: editDomain,
+        problem_statement: editProblem.trim() || null,
+        proposed_solution: editSolution.trim() || null,
+        technologies: editTech.trim() || null,
+        expected_outcomes: editOutcomes.trim() || null,
+      });
       toast("Proposal updated and resubmitted for review", "success");
       setEditingId(null);
       reload();
@@ -181,6 +208,18 @@ export default function Proposal() {
                             <option value="">Select a domain…</option>
                             {PROJECT_DOMAINS.map((d) => <option key={d} value={d}>{d}</option>)}
                           </Select>
+                        </Field>
+                        <Field label="Problem statement (optional)" hint="Shown on the mentor's proposal detail.">
+                          <Textarea value={problem} onChange={(e) => setProblem(e.target.value)} rows={3} placeholder="What problem does this solve, and for whom?" />
+                        </Field>
+                        <Field label="Proposed solution (optional)">
+                          <Textarea value={solution} onChange={(e) => setSolution(e.target.value)} rows={3} placeholder="How will you solve it, in brief?" />
+                        </Field>
+                        <Field label="Technologies (optional)">
+                          <Input value={tech} onChange={(e) => setTech(e.target.value)} placeholder="e.g. React, FastAPI, PostgreSQL" />
+                        </Field>
+                        <Field label="Expected outcomes (optional)">
+                          <Textarea value={outcomes} onChange={(e) => setOutcomes(e.target.value)} rows={3} placeholder="What will exist at the end of the semester?" />
                         </Field>
 
                         <div className="flex flex-wrap gap-3">
@@ -257,6 +296,16 @@ export default function Proposal() {
                             {p.reviewed_at ? ` · Reviewed ${fmtDate(p.reviewed_at)}` : ""}
                           </p>
                           <p className="mt-2 text-sm leading-relaxed text-slate-500">{p.description}</p>
+                          {[
+                            { label: "Problem", value: p.problem_statement },
+                            { label: "Solution", value: p.proposed_solution },
+                            { label: "Technologies", value: p.technologies },
+                            { label: "Expected outcomes", value: p.expected_outcomes },
+                          ].filter((f) => f.value).map((f) => (
+                            <p key={f.label} className="mt-1 text-sm text-slate-500">
+                              <span className="font-medium text-slate-700">{f.label}: </span>{f.value}
+                            </p>
+                          ))}
                           {p.feedback && (
                             <div className="mt-2 rounded-lg bg-slate-50 px-3 py-2">
                               <p className="text-sm text-slate-600">
@@ -283,6 +332,18 @@ export default function Proposal() {
                                   <option value="">Select a domain…</option>
                                   {PROJECT_DOMAINS.map((d) => <option key={d} value={d}>{d}</option>)}
                                 </Select>
+                              </Field>
+                              <Field label="Problem statement (optional)">
+                                <Textarea value={editProblem} onChange={(e) => setEditProblem(e.target.value)} rows={3} />
+                              </Field>
+                              <Field label="Proposed solution (optional)">
+                                <Textarea value={editSolution} onChange={(e) => setEditSolution(e.target.value)} rows={3} />
+                              </Field>
+                              <Field label="Technologies (optional)">
+                                <Input value={editTech} onChange={(e) => setEditTech(e.target.value)} />
+                              </Field>
+                              <Field label="Expected outcomes (optional)">
+                                <Textarea value={editOutcomes} onChange={(e) => setEditOutcomes(e.target.value)} rows={3} />
                               </Field>
                               <div className="flex gap-2">
                                 <Btn onClick={() => submitEdit(p)}>Resubmit</Btn>

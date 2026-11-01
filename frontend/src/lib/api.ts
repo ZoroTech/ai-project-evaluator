@@ -132,12 +132,24 @@ export interface Member {
   student_id: number;
   is_leader: boolean;
   student_name?: string | null;
+  // Year of study comes from the student profile (FE/SE/TE/BE). Groups
+  // carry no year column, so a group's year is derived from its members.
+  student_year?: string | null;
+  roll_number?: string | null;
+  branch?: string | null;
+  division?: string | null;
 }
 
 export interface Project {
   id: number;
   title: string;
   description: string;
+  // Optional proposal detail fields (mentor redesign). Shown on the mentor
+  // proposal detail when the student supplied them; never used to reject.
+  problem_statement?: string | null;
+  proposed_solution?: string | null;
+  technologies?: string | null;
+  expected_outcomes?: string | null;
   domain: string;
   status: "pending" | "under_review" | "approved" | "declined" | "rejected" | "not_selected";
   feedback?: string | null;
@@ -183,6 +195,11 @@ export interface GroupMember {
   student_id: number;
   is_leader: boolean;
   student_name?: string | null;
+  // See Member: year of study from the student profile.
+  student_year?: string | null;
+  roll_number?: string | null;
+  branch?: string | null;
+  division?: string | null;
 }
 
 export interface Group {
@@ -247,6 +264,50 @@ export interface SimilarProject {
   description_similarity: number;
   code_similarity?: number | null;
   source?: string;
+  // Mentor redesign: the similar-projects endpoint now returns these, so
+  // the proposal detail can show TOP matches with year + description.
+  academic_year?: string | null;
+  semester?: string | null;
+  description?: string | null;
+  is_historical?: boolean;
+}
+
+export interface ProposalReview {
+  id: number;
+  project_id: number;
+  reviewer_id?: number | null;
+  reviewer_name?: string | null;
+  status: string;
+  feedback?: string | null;
+  created_at: string;
+}
+
+export interface FinalEvaluationScore {
+  criterion: string;
+  score?: number | null;
+}
+
+export interface FinalEvaluation {
+  id: number;
+  project_id: number;
+  teacher_id: number;
+  status: "draft" | "submitted";
+  overall_remarks?: string | null;
+  submitted_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  scores: FinalEvaluationScore[];
+  total: number;
+  percent: number;
+  total_max: number;
+}
+
+export interface FinalEvaluationDetail {
+  criteria: string[];
+  score_min: number;
+  score_max: number;
+  total_max: number;
+  evaluation: FinalEvaluation | null;
 }
 
 export interface Notification {

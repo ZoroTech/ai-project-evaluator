@@ -28,16 +28,29 @@ def _get_student_profile(user: models.User, db: Session) -> Optional[models.Stud
 
 
 def _can_access_project(user: models.User, project: models.Project, db: Session) -> bool:
-    if user.role == models.UserRole.admin:
+    """Mentor redesign: teachers see ONLY their assigned groups' documents.
+    The old rule also let any teacher list/download uploads of ANY approved
+    project, which broke mentor scoping. Coordinators now match the
+    projects router (they see everything); students see only their own
+    team's uploads, as before."""
+    if user.role in (models.UserRole.admin, models.UserRole.coordinator):
         return True
     if user.role == models.UserRole.teacher:
         teacher = db.query(models.TeacherProfile).filter(models.TeacherProfile.user_id == user.id).first()
-        if teacher and teacher.id == project.teacher_id:
-            return True
-        return project.status == models.ProjectStatus.approved
+        return bool(teacher and teacher.id == project.teacher_id)
     if user.role == models.UserRole.student:
         student = _get_student_profile(user, db)
-        return bool(student and any(m.student_id == student.id for m in project.members))
+        if not student:
+            return False
+        if any(m.student_id == student.id for m in project.members):
+            return True
+        # Group proposals are visible to every group member, whether or not
+        # they have a member row (same rule as the projects router).
+        if project.group_id is not None:
+            return db.query(models.GroupMember).filter(
+                models.GroupMember.group_id == project.group_id,
+                models.GroupMember.student_id == student.id).first() is not None
+        return False
     return False
 
 

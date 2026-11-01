@@ -26,17 +26,20 @@ const NAV: Record<string, NavGroup[]> = {
       { to: "/student/uploads", label: "Document Uploads" },
     ]},
   ],
+  // Mentor sidebar is exactly these 7 sections (redesign). Feedback is
+  // not a separate destination: it lives on the proposal detail and the
+  // group detail, where the decision it belongs to is made.
   teacher: [
     { label: "Overview", items: [
       { to: "/mentor", label: "Dashboard" },
       { to: "/mentor/groups", label: "Assigned Groups" },
     ]},
     { label: "Review", items: [
-      { to: "/mentor/proposals", label: "Proposal Reviews" },
-      { to: "/mentor/milestones", label: "Milestone Reviews" },
-      { to: "/mentor/evaluations", label: "Project Evaluations" },
-      { to: "/mentor/documents", label: "Project Documents" },
-      { to: "/mentor/feedback", label: "Student Feedback" },
+      { to: "/mentor/proposals", label: "Project Proposals" },
+      { to: "/mentor/milestones", label: "Milestones & Tasks" },
+      { to: "/mentor/documents", label: "Documents" },
+      { to: "/mentor/evaluations", label: "Final Evaluation" },
+      { to: "/mentor/notifications", label: "Notifications" },
     ]},
   ],
   coordinator: [

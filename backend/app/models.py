@@ -106,6 +106,13 @@ class Project(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String, nullable=False)
     description = Column(Text, nullable=False)
+    # Optional proposal detail fields (mentor redesign, migration 0003).
+    # These are free-text context the student may supply at submission;
+    # they are never used to auto-reject — similarity stays advisory.
+    problem_statement = Column(Text, nullable=True)
+    proposed_solution = Column(Text, nullable=True)
+    technologies = Column(Text, nullable=True)
+    expected_outcomes = Column(Text, nullable=True)
     domain = Column(String, nullable=False, default="General")
     status = Column(Enum(ProjectStatus), nullable=False, default=ProjectStatus.pending)
     feedback = Column(Text, nullable=True)
@@ -132,6 +139,10 @@ class Project(Base):
     members = relationship("ProjectMember", back_populates="project", cascade="all, delete-orphan")
     milestones = relationship("Milestone", back_populates="project", cascade="all, delete-orphan")
     evaluations = relationship("Evaluation", back_populates="project", cascade="all, delete-orphan")
+    reviews = relationship("ProposalReview", back_populates="project", cascade="all, delete-orphan",
+                           order_by="ProposalReview.created_at")
+    final_evaluation = relationship("FinalEvaluation", back_populates="project", uselist=False,
+                                    cascade="all, delete-orphan")
     uploads = relationship("ProjectUpload", back_populates="project", cascade="all, delete-orphan",
                            order_by="ProjectUpload.version_number")
 
@@ -155,6 +166,26 @@ class ProjectMember(Base):
     @property
     def student_name(self):
         return self.student.user.full_name if self.student and self.student.user else None
+
+    # Year of study lives ONLY on the student profile (StudentProfile.year,
+    # e.g. "FE"/"SE"/"TE"/"BE"). Groups carry no year column, so a group's
+    # year is derived from its members — these properties let list endpoints
+    # expose it without extra queries per member.
+    @property
+    def student_year(self):
+        return self.student.year if self.student else None
+
+    @property
+    def roll_number(self):
+        return self.student.roll_number if self.student else None
+
+    @property
+    def branch(self):
+        return self.student.branch if self.student else None
+
+    @property
+    def division(self):
+        return self.student.division if self.student else None
 
 
 class Group(Base):
@@ -198,6 +229,24 @@ class GroupMember(Base):
     @property
     def student_name(self):
         return self.student.user.full_name if self.student and self.student.user else None
+
+    # See ProjectMember.student_year: year of study is a student attribute,
+    # derived per group from its members, never stored on the group itself.
+    @property
+    def student_year(self):
+        return self.student.year if self.student else None
+
+    @property
+    def roll_number(self):
+        return self.student.roll_number if self.student else None
+
+    @property
+    def branch(self):
+        return self.student.branch if self.student else None
+
+    @property
+    def division(self):
+        return self.student.division if self.student else None
 
 
 class RosterEntry(Base):
@@ -316,6 +365,24 @@ DEFAULT_RUBRIC = [
     {"criterion": "Presentation", "max_marks": 10},
 ]
 
+# Mentor final evaluation (migration 0003). This is a per-project mentor
+# workflow, NOT an official college rubric: criteria are configurable here
+# and the UI says so. Each criterion is scored 1-10; "Overall Remarks" is
+# free text on the evaluation itself, not a scored criterion. Total = sum
+# of the scored criteria (7 x 10 = 70), percentage = total / 70 * 100.
+FINAL_EVALUATION_CRITERIA = [
+    "Problem Definition",
+    "Innovation",
+    "Technical Implementation",
+    "Functionality",
+    "Complexity",
+    "Documentation",
+    "Presentation",
+]
+FINAL_EVALUATION_MIN_SCORE = 1
+FINAL_EVALUATION_MAX_SCORE = 10
+FINAL_EVALUATION_TOTAL = len(FINAL_EVALUATION_CRITERIA) * FINAL_EVALUATION_MAX_SCORE
+
 
 class Milestone(Base):
     __tablename__ = "milestones"
@@ -344,6 +411,79 @@ class Evaluation(Base):
     comments = Column(Text, nullable=True)
 
     project = relationship("Project", back_populates="evaluations")
+
+
+class ProposalReview(Base):
+    """Preserved review history for a proposal (migration 0003).
+
+    The Project row keeps only the LATEST feedback (and resubmission clears
+    it), so every decision — and the declined feedback snapshot taken at
+    resubmission — is appended here first and never overwritten. This is
+    what the mentor proposal detail and the student history views read.
+    """
+    __tablename__ = "proposal_reviews"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    reviewer_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    status = Column(String, nullable=False)
+    feedback = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    project = relationship("Project", back_populates="reviews")
+    reviewer = relationship("User")
+
+    @property
+    def reviewer_name(self):
+        return self.reviewer.full_name if self.reviewer else None
+
+
+class FinalEvaluation(Base):
+    """Mentor final evaluation for an approved project (migration 0003).
+
+    One row per project (unique project_id). Drafts can be saved and edited;
+    submitting sets submitted_at. A submitted evaluation can still be updated
+    by the same assigned mentor — there is no separate "locked" state, and
+    the UI always shows the latest saved state. The legacy `evaluations`
+    rubric table is untouched and continues to serve viva/summary views.
+    """
+    __tablename__ = "final_evaluations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False, unique=True)
+    teacher_id = Column(Integer, ForeignKey("teacher_profiles.id"), nullable=False)
+    status = Column(String, nullable=False, default="draft")
+    overall_remarks = Column(Text, nullable=True)
+    submitted_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+    project = relationship("Project", back_populates="final_evaluation")
+    teacher = relationship("TeacherProfile")
+    scores = relationship("FinalEvaluationScore", back_populates="final_evaluation",
+                          cascade="all, delete-orphan")
+
+    @property
+    def total(self):
+        return sum(s.score for s in self.scores if s.score is not None)
+
+    @property
+    def percent(self):
+        if not FINAL_EVALUATION_TOTAL:
+            return 0.0
+        return round(100.0 * self.total / FINAL_EVALUATION_TOTAL, 1)
+
+
+class FinalEvaluationScore(Base):
+    __tablename__ = "final_evaluation_scores"
+    __table_args__ = (UniqueConstraint("final_evaluation_id", "criterion", name="uq_final_eval_criterion"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    final_evaluation_id = Column(Integer, ForeignKey("final_evaluations.id"), nullable=False)
+    criterion = Column(String, nullable=False)
+    score = Column(Float, nullable=True)
+
+    final_evaluation = relationship("FinalEvaluation", back_populates="scores")
 
 
 class ProjectUpload(Base):

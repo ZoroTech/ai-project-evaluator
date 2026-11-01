@@ -88,6 +88,78 @@ function groupOr404(state: DemoState, id: number): Group {
   return g as Group;
 }
 
+// ---- Mentor redesign helpers ----
+
+/** A member's year of study: the member row's own value, falling back to
+ * the student profile (pre-redesign persisted states lack member rows). */
+function memberYear(state: DemoState, m: { student_id: number; student_year?: string | null }): string | null {
+  if (m.student_year) return m.student_year;
+  return state.students.find((s) => s.id === m.student_id)?.year ?? null;
+}
+
+/** A group's year of study: the single year shared by all members, or
+ * null when members are mixed/unknown. Groups carry no year column — the
+ * year lives on students — so this is derived, never stored on the group. */
+function groupYearOf(state: DemoState, group: Group): string | null {
+  const years = [...new Set(group.members.map((m) => memberYear(state, m)).filter(Boolean))] as string[];
+  return years.length === 1 ? years[0] : null;
+}
+
+function projectYearOf(state: DemoState, project: Project): string | null {
+  const years = [...new Set(project.members.map((m) => memberYear(state, m)).filter(Boolean))] as string[];
+  if (years.length === 1) return years[0];
+  const group = project.group_id ? state.groups.find((g) => g.id === project.group_id) : undefined;
+  return group ? groupYearOf(state, group) : null;
+}
+
+/** Decline and reject require a reason (mirrors the backend rule). */
+function validateReviewFeedback(status: string, feedback: string | null | undefined): string | null {
+  const text = (feedback || "").trim();
+  if ((status === "declined" || status === "rejected") && !text) {
+    err(400, "Declining or rejecting a proposal requires feedback explaining why");
+  }
+  return text || null;
+}
+
+const FINAL_EVAL_CRITERIA = [
+  "Problem Definition", "Innovation", "Technical Implementation",
+  "Functionality", "Complexity", "Documentation", "Presentation",
+];
+const FINAL_EVAL_TOTAL = 70;
+
+/** Recompute a final evaluation's totals from its scores on every read,
+ * so stored totals can never drift from the scores. */
+function finalEvalOut(ev: {
+  id: number; project_id: number; teacher_id: number; status: string;
+  overall_remarks?: string | null; submitted_at?: string | null;
+  created_at: string; updated_at: string;
+  scores: { criterion: string; score?: number | null }[];
+}) {
+  const total = ev.scores.reduce((s, x) => s + (x.score || 0), 0);
+  return {
+    ...ev,
+    total,
+    percent: Math.round((100 * total) / FINAL_EVAL_TOTAL * 10) / 10,
+    total_max: FINAL_EVAL_TOTAL,
+  };
+}
+
+function canAccessProjectDemo(state: DemoState, me: DemoUser, project: Project): boolean {
+  if (me.role === "admin" || me.role === "coordinator") return true;
+  if (me.role === "teacher") {
+    const tp = teacherOf(state, me.id);
+    return !!tp && tp.id === project.teacher_id;
+  }
+  if (me.role === "student") {
+    const sp = studentOf(state, me.id);
+    if (!sp) return false;
+    if (project.members.some((mm) => mm.student_id === sp.id)) return true;
+    const g = state.groups.find((x) => x.id === project.group_id);
+    return !!g && g.members.some((mm) => mm.student_id === sp.id);
+  }
+  return false;
+}
+
 function notify(state: DemoState, userIds: number[], title: string, body: string, kind: string, projectId?: number | null) {
   const seen = new Set<number>();
   userIds.forEach((uid) => {
@@ -367,6 +439,9 @@ export async function demoRequest(
     }
     if (q.get("status")) list = list.filter((x) => x.status === q.get("status"));
     if (q.get("domain")) list = list.filter((x) => x.domain === q.get("domain"));
+    if (q.get("group_id")) list = list.filter((x) => String(x.group_id) === q.get("group_id"));
+    // Year of study (derived from members) — NOT the academic session.
+    if (q.get("year_of_study")) list = list.filter((x) => projectYearOf(state, x) === q.get("year_of_study"));
     return list;
   }
   if (m === "POST" && path === "/projects") {
@@ -401,9 +476,15 @@ export async function demoRequest(
       const g = draft.groups.find((x) => x.id === group.id)!;
       const members = g.members.map((mm) => ({
         student_id: mm.student_id, is_leader: mm.is_leader, student_name: mm.student_name,
+        student_year: mm.student_year ?? null, roll_number: mm.roll_number ?? null,
+        branch: mm.branch ?? null, division: mm.division ?? null,
       }));
       const proj: Project = {
         id, title: String(b.title), description: String(b.description), domain: String(b.domain),
+        problem_statement: (b.problem_statement as string) || null,
+        proposed_solution: (b.proposed_solution as string) || null,
+        technologies: (b.technologies as string) || null,
+        expected_outcomes: (b.expected_outcomes as string) || null,
         status: "pending", feedback: null, similarity_score: 0,
         group_id: g.id,
         teacher_id: teacher.id, teacher_name: teacher.user.full_name,
@@ -451,6 +532,82 @@ export async function demoRequest(
     if (!ranked.length) suggestions.push("No close historical match found — your topic looks original against the archive.");
     return { results: ranked, warning, suggestions: suggestions.slice(0, 3), suggestions_source: "rule" };
   }
+  if (m === "GET" && (p = match("/projects/:id/reviews", path))) {
+    const proj = projectOr404(state, num(p.id));
+    if (!canAccessProjectDemo(state, me, proj)) err(403, "You cannot view reviews for this project");
+    return [...(state.proposalReviews || [])]
+      .filter((r) => r.project_id === proj.id)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
+  }
+  // Final evaluations. The list route MUST come before the /projects/:id
+  // matcher below, or "final-evaluations" would be read as a project id.
+  if (m === "GET" && path === "/projects/final-evaluations") {
+    let list = state.finalEvaluations || [];
+    if (me.role === "teacher") {
+      const tp = teacherOf(state, me.id);
+      list = list.filter((e) => e.teacher_id === tp?.id);
+    }
+    return [...list]
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      .map((e) => finalEvalOut(e));
+  }
+  if (m === "GET" && (p = match("/projects/:id/final-evaluation", path))) {
+    const proj = projectOr404(state, num(p.id));
+    if (!canAccessProjectDemo(state, me, proj)) err(403, "You cannot view the final evaluation for this project");
+    const ev = (state.finalEvaluations || []).find((e) => e.project_id === proj.id);
+    return {
+      criteria: FINAL_EVAL_CRITERIA, score_min: 1, score_max: 10,
+      total_max: FINAL_EVAL_TOTAL, evaluation: ev ? finalEvalOut(ev) : null,
+    };
+  }
+  if (m === "PUT" && (p = match("/projects/:id/final-evaluation", path))) {
+    requireRole(me, "teacher", "admin");
+    const b = (body || {}) as Record<string, unknown>;
+    const proj = projectOr404(state, num(p.id));
+    // Only the assigned mentor (admin exempt) and only approved projects.
+    if (me.role === "teacher") {
+      const tp = teacherOf(state, me.id);
+      if (!tp || tp.id !== proj.teacher_id) err(403, "Only the assigned mentor can evaluate this project");
+    }
+    if (proj.status !== "approved") err(400, "Final evaluation is only available once a proposal is approved");
+    const scores = (b.scores || {}) as Record<string, number | null>;
+    for (const [name, value] of Object.entries(scores)) {
+      if (!FINAL_EVAL_CRITERIA.includes(name)) err(400, `Unknown evaluation criterion: ${name}`);
+      if (value !== null && value !== undefined && (Number.isNaN(Number(value)) || Number(value) < 1 || Number(value) > 10)) {
+        err(400, `Score for '${name}' must be between 1 and 10`);
+      }
+    }
+    let out: unknown = null;
+    updateDemo((draft) => {
+      draft.finalEvaluations = draft.finalEvaluations || [];
+      let ev = draft.finalEvaluations.find((e) => e.project_id === proj.id);
+      if (!ev) {
+        ev = {
+          id: nextDemoId(draft), project_id: proj.id, teacher_id: proj.teacher_id, status: "draft",
+          overall_remarks: null, submitted_at: null, created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(), scores: [], total: 0, percent: 0, total_max: FINAL_EVAL_TOTAL,
+        };
+        draft.finalEvaluations.push(ev);
+      }
+      for (const [name, value] of Object.entries(scores)) {
+        const row = ev.scores.find((s) => s.criterion === name);
+        if (value === null || value === undefined) {
+          if (row) ev.scores = ev.scores.filter((s) => s.criterion !== name);
+        } else if (row) row.score = Number(value);
+        else ev.scores.push({ criterion: name, score: Number(value) });
+      }
+      if (b.overall_remarks !== undefined) ev.overall_remarks = (b.overall_remarks as string) || null;
+      if (b.submit || ev.status === "submitted") {
+        ev.status = "submitted";
+        ev.submitted_at = new Date().toISOString();
+      } else {
+        ev.status = "draft";
+      }
+      ev.updated_at = new Date().toISOString();
+      out = finalEvalOut(ev);
+    });
+    return out;
+  }
   if (m === "GET" && (p = match("/projects/:id", path))) {
     return projectOr404(state, num(p.id));
   }
@@ -479,6 +636,24 @@ export async function demoRequest(
       if (b.domain !== undefined) {
         if (!PROJECT_DOMAINS.includes(String(b.domain))) err(400, `Domain must be one of: ${PROJECT_DOMAINS.join(", ")}`);
         proj.domain = b.domain as string;
+      }
+      // Detail fields update only when sent (mirrors the backend).
+      for (const f of ["problem_statement", "proposed_solution", "technologies", "expected_outcomes"] as const) {
+        if (b[f] !== undefined) (proj as unknown as Record<string, unknown>)[f] = (b[f] as string) || null;
+      }
+      // Resubmission clears the row's feedback — snapshot it into the
+      // preserved history first, unless a row already records it (the
+      // normal decline flow already appended one).
+      if (proj.feedback) {
+        const prior = (draft.proposalReviews || []).find((r) =>
+          r.project_id === proj.id && r.status === "declined" && r.feedback === proj.feedback);
+        if (!prior) {
+          draft.proposalReviews = draft.proposalReviews || [];
+          draft.proposalReviews.push({
+            id: nextDemoId(draft), project_id: proj.id, reviewer_id: null, reviewer_name: null,
+            status: "declined", feedback: proj.feedback, created_at: new Date().toISOString(),
+          });
+        }
       }
       proj.status = "pending"; proj.feedback = null;
       out = proj;
@@ -511,6 +686,8 @@ export async function demoRequest(
       const nextStatus = action === "approve" ? "approved"
         : action === "decline" ? "declined"
         : action === "under_review" ? "under_review" : "rejected";
+      // Decline and reject require feedback (mirrors the backend).
+      const feedback = validateReviewFeedback(nextStatus, b.feedback as string | null);
       if (nextStatus === "approved" && proj.group_id) {
         const existing = draft.projects.find((x) => x.group_id === proj.group_id && x.status === "approved" && x.id !== proj.id);
         if (existing) err(400, `Another proposal from this group ('${existing.title}') is already approved`);
@@ -518,12 +695,24 @@ export async function demoRequest(
           other.status = "not_selected";
           other.feedback = "Not selected — another proposal from your group was approved.";
           other.reviewed_at = new Date().toISOString();
+          draft.proposalReviews = draft.proposalReviews || [];
+          draft.proposalReviews.push({
+            id: nextDemoId(draft), project_id: other.id, reviewer_id: me.id, reviewer_name: me.full_name,
+            status: "not_selected", feedback: other.feedback, created_at: new Date().toISOString(),
+          });
           notifyProjectMembers(draft, other, `Project '${other.title}' not selected`, "Another proposal from your group was approved, so this one is closed.", "review");
         }
       }
       proj.status = nextStatus;
-      proj.feedback = (b.feedback as string) || null;
+      proj.feedback = feedback;
       proj.reviewed_at = new Date().toISOString();
+      // The project row keeps only the latest feedback — every decision is
+      // appended to the preserved history first.
+      draft.proposalReviews = draft.proposalReviews || [];
+      draft.proposalReviews.push({
+        id: nextDemoId(draft), project_id: proj.id, reviewer_id: me.id, reviewer_name: me.full_name,
+        status: nextStatus, feedback, created_at: new Date().toISOString(),
+      });
       if (proj.status === "approved" && !(draft.milestones[proj.id] || []).length) {
         draft.milestones[proj.id] = PHASES.map((phase, pi) => ({
           id: nextDemoId(draft), project_id: proj.id, phase, order_index: pi,
@@ -678,6 +867,41 @@ export async function demoRequest(
     });
     return out;
   }
+  if (m === "POST" && (p = match("/projects/:id/milestones", path))) {
+    const b = (body || {}) as Record<string, unknown>;
+    const proj = projectOr404(state, num(p.id));
+    // Same access rule as milestone updates; approved projects only.
+    if (!canAccessProjectDemo(state, me, proj)) err(403, "You cannot add milestones for this project");
+    if (proj.status !== "approved") err(400, "Milestones can only be managed once a proposal is approved");
+    const phase = String(b.phase || "").trim();
+    if (!phase) err(400, "Milestone phase cannot be empty");
+    let out: unknown = null;
+    updateDemo((draft) => {
+      const list = draft.milestones[num(p!.id)] || [];
+      const orderIndex = list.length ? Math.max(...list.map((x) => x.order_index)) + 1 : 0;
+      const ms = {
+        id: nextDemoId(draft), project_id: proj.id, phase,
+        order_index: orderIndex,
+        status: "not_started" as const, notes: (b.notes as string) || null,
+        updated_at: new Date().toISOString(),
+        // Backend formula: int(order_index * 14 / phase_count) + 1, with
+        // the new count (so a 7th milestone unlocks in week 13).
+        unlocks_at_week: Math.floor((orderIndex * 14) / (list.length + 1)) + 1,
+        current_week: CURRENT_WEEK,
+      };
+      draft.milestones[num(p!.id)] = [...list, ms];
+      out = ms;
+      const recipients = new Set<number>();
+      for (const mm of proj.members) {
+        const s = draft.students.find((x) => x.id === mm.student_id);
+        if (s && s.user.id !== me.id) recipients.add(s.user.id);
+      }
+      const teacher = draft.teachers.find((x) => x.id === proj.teacher_id);
+      if (teacher && teacher.user.id !== me.id) recipients.add(teacher.user.id);
+      notify(draft, [...recipients], `New milestone '${phase}' added`, `On '${proj.title}'.`, "milestone", proj.id);
+    });
+    return out;
+  }
   if (m === "GET" && (p = match("/projects/:id/progress", path))) {
     projectOr404(state, num(p.id));
     return progressOf(state, num(p.id));
@@ -688,13 +912,17 @@ export async function demoRequest(
   }
   if (m === "GET" && (p = match("/projects/:id/similar", path))) {
     const proj = projectOr404(state, num(p.id));
+    // Mirrors the fixed backend: access-checked, ranked, filtered to
+    // matches above 0%, capped at `limit` (default 5), with year,
+    // semester and description on each match. historical_only restricts
+    // to the archive, which is what the mentor detail requests.
+    if (!canAccessProjectDemo(state, me, proj)) err(403, "You cannot view similar projects for this project");
+    const limit = Number(q.get("limit") || "5");
+    const historicalOnly = q.get("historical_only") === "true";
     const mine = new Set(tokenize(`${proj.title} ${proj.description}`));
     const myFiles = new Set((state.uploads[proj.id] || []).flatMap((u) => (u.file_manifest || []).map((f) => f.name)));
-    // Backend shape: { project_id, title, domain, description_similarity,
-    // code_similarity, source }. Code similarity only when both sides
-    // uploaded (file-name overlap here; the live backend reads code text).
     return state.projects
-      .filter((x) => x.id !== proj.id && x.status === "approved")
+      .filter((x) => x.id !== proj.id && x.status === "approved" && (!historicalOnly || x.is_historical))
       .map((x) => {
         const theirs = new Set(tokenize(`${x.title} ${x.description}`));
         const overlap = [...mine].filter((w) => theirs.has(w)).length;
@@ -705,12 +933,14 @@ export async function demoRequest(
           : null;
         return {
           project_id: x.id, title: x.title, domain: x.domain, is_historical: x.is_historical,
+          academic_year: x.academic_year, semester: (x as Project & { semester?: string }).semester || null,
+          description: x.description,
           description_similarity, code_similarity, source: "similarity",
         };
       })
       .filter((x) => x.description_similarity > 0)
       .sort((a, b) => b.description_similarity - a.description_similarity)
-      .slice(0, 10);
+      .slice(0, Math.max(limit, 0));
   }
   if (m === "GET" && (p = match("/projects/:id/flowchart", path))) {
     const proj = projectOr404(state, num(p.id));
@@ -758,6 +988,13 @@ export async function demoRequest(
   if (m === "PUT" && (p = match("/projects/:id/evaluations/:eid", path))) {
     requireRole(me, "teacher", "admin");
     const b = (body || {}) as Record<string, unknown>;
+    // Ownership gap fixed (mirrors the backend): only the assigned mentor
+    // (admin exempt) may score a project's rubric.
+    const projForEval = projectOr404(state, num(p.id));
+    if (me.role === "teacher") {
+      const tp = teacherOf(state, me.id);
+      if (!tp || tp.id !== projForEval.teacher_id) err(403, "Only the assigned mentor can score this project");
+    }
     let out: unknown = null;
     updateDemo((draft) => {
       const list = draft.evaluations[num(p!.id)] || [];
@@ -849,6 +1086,8 @@ export async function demoRequest(
     }
     if (q.get("status")) list = list.filter((g) => g.status === q.get("status"));
     if (q.get("batch")) list = list.filter((g) => g.batch === q.get("batch"));
+    // Year of study (derived from members) — NOT the academic session.
+    if (q.get("year_of_study")) list = list.filter((g) => groupYearOf(state, g) === q.get("year_of_study"));
     return list;
   }
   if (m === "POST" && path === "/groups") {
@@ -1075,10 +1314,24 @@ export async function demoRequest(
   // ---- Notifications ----
   if (m === "GET" && path === "/notifications/mine") {
     const limit = Number(q.get("limit") || "50");
-    return state.notifications
-      .filter((n) => n.user_id === me.id)
+    let list = state.notifications.filter((n) => n.user_id === me.id);
+    if (q.get("unread_only") === "true") list = list.filter((n) => !n.is_read);
+    if (q.get("kind")) list = list.filter((n) => n.kind === q.get("kind"));
+    return list
       .slice(0, limit)
       .map(({ user_id, ...rest }) => rest);
+  }
+  if (m === "PUT" && path === "/notifications/read-all") {
+    let updated = 0;
+    updateDemo((draft) => {
+      for (const n of draft.notifications) {
+        if (n.user_id === me.id && !n.is_read) {
+          n.is_read = true;
+          updated += 1;
+        }
+      }
+    });
+    return { updated };
   }
   if (m === "PUT" && (p = match("/notifications/:id/read", path))) {
     let out: unknown = null;

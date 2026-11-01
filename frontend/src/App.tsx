@@ -22,7 +22,7 @@ import MentorGroups from "./pages/mentor/Groups";
 import MentorProposals from "./pages/mentor/Proposals";
 import MentorMilestones from "./pages/mentor/Milestones";
 import MentorEvaluations from "./pages/mentor/Evaluations";
-import MentorFeedback from "./pages/mentor/Feedback";
+import MentorNotifications from "./pages/mentor/Notifications";
 import MentorDocuments from "./pages/mentor/Documents";
 
 import CoordinatorDashboard from "./pages/coordinator/Dashboard";
@@ -84,7 +84,7 @@ export default function App() {
             <Route path="/mentor/proposals" element={<RequireRole roles={["teacher"]}><MentorProposals /></RequireRole>} />
             <Route path="/mentor/milestones" element={<RequireRole roles={["teacher"]}><MentorMilestones /></RequireRole>} />
             <Route path="/mentor/evaluations" element={<RequireRole roles={["teacher"]}><MentorEvaluations /></RequireRole>} />
-            <Route path="/mentor/feedback" element={<RequireRole roles={["teacher"]}><MentorFeedback /></RequireRole>} />
+            <Route path="/mentor/notifications" element={<RequireRole roles={["teacher"]}><MentorNotifications /></RequireRole>} />
             <Route path="/mentor/documents" element={<RequireRole roles={["teacher"]}><MentorDocuments /></RequireRole>} />
 
             <Route path="/coordinator" element={<RequireRole roles={["coordinator", "admin"]}><CoordinatorDashboard /></RequireRole>} />

@@ -11,8 +11,8 @@
  * - historical projects are supervised by a login-disabled archive teacher
  */
 import type {
-  Announcement, Evaluation, Group, Milestone, Notification, Project,
-  StudentProfile, Teacher, Upload, UserOut,
+  Announcement, Evaluation, FinalEvaluation, Group, Milestone, Notification, Project,
+  ProposalReview, StudentProfile, Teacher, Upload, UserOut,
 } from "../api";
 
 export interface DemoUser extends UserOut {
@@ -50,6 +50,10 @@ export interface DemoState {
   milestones: Record<number, Milestone[]>;
   evaluations: Record<number, Evaluation[]>;
   uploads: Record<number, Upload[]>;
+  // Mentor redesign: preserved review history + mentor final evaluations.
+  // Pre-redesign persisted states lack these — the store backfills them.
+  proposalReviews: ProposalReview[];
+  finalEvaluations: FinalEvaluation[];
   nextId: number;
 }
 
@@ -66,6 +70,14 @@ const PHASES = [
   "Requirement Analysis", "Research", "Design",
   "Development", "Testing", "Documentation",
 ];
+/** Mentor final evaluation criteria — same list as the backend constant.
+ * Scored 1–10 each (total 70); overall remarks are free text, not scored.
+ * This is a mentor workflow, not an official college rubric. */
+export const FINAL_EVALUATION_CRITERIA = [
+  "Problem Definition", "Innovation", "Technical Implementation",
+  "Functionality", "Complexity", "Documentation", "Presentation",
+];
+export const FINAL_EVALUATION_TOTAL = 70;
 /** Matches the backend's week-unlock formula: int(index * 14 / 6) + 1. */
 const UNLOCK_WEEKS = PHASES.map((_, i) => Math.floor((i * 14) / 6) + 1);
 const CURRENT_WEEK = 8;
@@ -104,19 +116,25 @@ const MENTOR_DEFS: { name: string; department: string; email: string }[] = [
 interface GroupDef {
   name: string; batch: string; division: string; mentor: number; status: Group["status"];
   members: number[];
+  /** Year of study for the whole group (FE/SE/TE/BE). Groups carry no year
+   * column in the backend either — the year lives on students — so the
+   * seed assigns one year per group and every member inherits it. This
+   * gives the mentor multi-year supervision: Neha TE+SE, Rohan BE+TE,
+   * Sneha TE+BE, Vikram BE+SE, Ananya TE only, Kunal BE only. */
+  year: string;
 }
 
 const GROUP_DEFS: GroupDef[] = [
-  { name: "Alpha Coders", batch: "B1", division: "A", mentor: 1, status: "active", members: [0, 1, 2, 3] },
-  { name: "Byte Builders", batch: "B1", division: "A", mentor: 2, status: "active", members: [4, 5, 6, 7] },
-  { name: "Tech Titans", batch: "B2", division: "A", mentor: 3, status: "active", members: [8, 9, 10, 11] },
-  { name: "Innovators", batch: "B2", division: "B", mentor: 4, status: "active", members: [12, 13, 14, 15] },
-  { name: "Code Crafters", batch: "B3", division: "B", mentor: 5, status: "active", members: [16, 17, 18, 19] },
-  { name: "Pixel Pioneers", batch: "B3", division: "A", mentor: 6, status: "active", members: [20, 21, 22, 23] },
-  { name: "Data Dynamos", batch: "B1", division: "B", mentor: 1, status: "active", members: [24, 25, 26, 27] },
-  { name: "Cloud Chasers", batch: "B2", division: "A", mentor: 2, status: "active", members: [28, 29, 30, 31] },
-  { name: "Robo Rangers", batch: "B3", division: "B", mentor: 3, status: "needs_review", members: [32, 33, 34] },
-  { name: "NextGen", batch: "B1", division: "A", mentor: 4, status: "draft", members: [35, 36] },
+  { name: "Alpha Coders", batch: "B1", division: "A", mentor: 1, status: "active", members: [0, 1, 2, 3], year: "TE" },
+  { name: "Byte Builders", batch: "B1", division: "A", mentor: 2, status: "active", members: [4, 5, 6, 7], year: "BE" },
+  { name: "Tech Titans", batch: "B2", division: "A", mentor: 3, status: "active", members: [8, 9, 10, 11], year: "TE" },
+  { name: "Innovators", batch: "B2", division: "B", mentor: 4, status: "active", members: [12, 13, 14, 15], year: "BE" },
+  { name: "Code Crafters", batch: "B3", division: "B", mentor: 5, status: "active", members: [16, 17, 18, 19], year: "TE" },
+  { name: "Pixel Pioneers", batch: "B3", division: "A", mentor: 6, status: "active", members: [20, 21, 22, 23], year: "BE" },
+  { name: "Data Dynamos", batch: "B1", division: "B", mentor: 1, status: "active", members: [24, 25, 26, 27], year: "SE" },
+  { name: "Cloud Chasers", batch: "B2", division: "A", mentor: 2, status: "active", members: [28, 29, 30, 31], year: "TE" },
+  { name: "Robo Rangers", batch: "B3", division: "B", mentor: 3, status: "needs_review", members: [32, 33, 34], year: "BE" },
+  { name: "NextGen", batch: "B1", division: "A", mentor: 4, status: "draft", members: [35, 36], year: "SE" },
 ];
 
 const HISTORICAL: { title: string; description: string; domain: string; year: string }[] = [
@@ -146,10 +164,16 @@ interface CurrentDef {
   group: number; title: string; description: string; domain: string;
   status: Project["status"]; feedback?: string | null;
   milestoneStates?: Milestone["status"][]; scores?: (number | null)[];
+  problem_statement?: string; proposed_solution?: string;
+  technologies?: string; expected_outcomes?: string;
 }
 
 const CURRENT: CurrentDef[] = [
   { group: 0, title: "AI-Powered Study Planner", description: "A planner that builds weekly study schedules from a student's syllabus, deadlines and past performance, with reminders and progress analytics.", domain: "Artificial Intelligence & Machine Learning", status: "approved",
+    problem_statement: "Students juggle syllabi, deadlines and revision across subjects with no single plan, so study time goes to whatever feels urgent instead of what matters most.",
+    proposed_solution: "A planner that builds a weekly schedule from the syllabus, upcoming deadlines and past performance, then adjusts it as tasks are completed or missed.",
+    technologies: "React, FastAPI, PostgreSQL, scikit-learn",
+    expected_outcomes: "A working planner with weekly schedules, reminders and progress analytics, evaluated with a small group of student testers.",
     milestoneStates: ["completed", "completed", "completed", "completed", "in_progress", "not_started"],
     scores: [17, 21, 16, 12, 8, 8] },
   { group: 1, title: "AI-Based Student Performance Prediction System", description: "A model that predicts end-semester performance from attendance, internal marks and assignment trends, with early-warning alerts for mentors.", domain: "Artificial Intelligence & Machine Learning", status: "approved",
@@ -165,8 +189,16 @@ const CURRENT: CurrentDef[] = [
     milestoneStates: ["completed", "in_progress", "not_started", "not_started", "not_started", "not_started"],
     scores: [null, null, null, null, null, null] },
   { group: 5, title: "AR Campus Navigation", description: "An augmented-reality wayfinding app that overlays directions to classrooms and labs on the phone camera view.", domain: "Mobile Application Development", status: "pending" },
-  { group: 6, title: "Voice-Activated Home Automation", description: "Control lights, fans and appliances with voice commands through a low-cost microcontroller hub.", domain: "Internet of Things & Embedded Systems", status: "pending" },
-  { group: 7, title: "Machine Learning-Based Fraud Detection System", description: "A classifier that flags suspicious card transactions in real time using transaction history, location and spending patterns.", domain: "Artificial Intelligence & Machine Learning", status: "under_review" },
+  { group: 6, title: "Voice-Activated Home Automation", description: "Control lights, fans and appliances with voice commands through a low-cost microcontroller hub.", domain: "Internet of Things & Embedded Systems", status: "pending",
+    problem_statement: "Switching appliances still means walking to each switch, which is inconvenient for elderly and mobility-impaired users at home.",
+    proposed_solution: "A low-cost microcontroller hub that listens for voice commands and switches lights, fans and appliances over local wireless, with no cloud dependency.",
+    technologies: "ESP32, MQTT, React Native",
+    expected_outcomes: "A working hub controlling at least three appliance types, with a measured command-recognition rate on a fixed test phrase set." },
+  { group: 7, title: "Machine Learning-Based Fraud Detection System", description: "A classifier that flags suspicious card transactions in real time using transaction history, location and spending patterns.", domain: "Artificial Intelligence & Machine Learning", status: "under_review",
+    problem_statement: "Card fraud is usually caught after the money is gone, because rule-based checks miss novel spending patterns.",
+    proposed_solution: "A classifier that scores each transaction in real time from history, location and spending patterns, and flags the suspicious ones for review before settlement.",
+    technologies: "Python, scikit-learn, FastAPI",
+    expected_outcomes: "A trained classifier with a precision/recall report on held-out transactions, plus a demo dashboard showing flagged cases." },
   { group: 8, title: "Social Media Clone", description: "A generic social feed with posts, likes and comments.", domain: "Web Development", status: "declined",
     feedback: "Scope is too broad and overlaps existing platforms. Narrow it to one novel feature — for example, anonymous academic Q&A for your own college — and resubmit." },
   { group: 9, title: "Online Quiz App", description: "A quiz app with multiple-choice questions.", domain: "Web Development", status: "rejected",
@@ -221,7 +253,9 @@ export function buildSeedState(): DemoState {
       id: i + 1,
       roll_number: `2023${String(101 + i)}`,
       branch: i % 4 === 3 ? "Information Technology" : "Computer Engineering",
-      year: i % 5 === 4 ? "BE" : "TE",
+      // Year of study comes from the student's group (ungrouped students
+      // default to TE, matching their previous values).
+      year: group ? group.year : "TE",
       division: group ? group.division : "A",
       batch: group ? group.batch : "B1",
       skills,
@@ -244,10 +278,17 @@ export function buildSeedState(): DemoState {
     exception_approved: false,
     exception_reason: null,
     created_at: NOW,
+    // Members carry their student details so group/project year filters
+    // and the group detail need no extra lookups. (Groups carry no year
+    // column — the year is derived from these member rows.)
     members: g.members.map((s, mi) => ({
       student_id: s + 1,
       is_leader: mi === 0,
       student_name: fullName(s),
+      student_year: students[s].year,
+      roll_number: students[s].roll_number,
+      branch: students[s].branch,
+      division: students[s].division,
     })),
   }));
 
@@ -276,9 +317,15 @@ export function buildSeedState(): DemoState {
     const g = GROUP_DEFS[c.group];
     const members = g.members.map((s, mi) => ({
       student_id: s + 1, is_leader: mi === 0, student_name: fullName(s),
+      student_year: students[s].year, roll_number: students[s].roll_number,
+      branch: students[s].branch, division: students[s].division,
     }));
     projects.push({
       id, title: c.title, description: c.description, domain: c.domain,
+      problem_statement: c.problem_statement ?? null,
+      proposed_solution: c.proposed_solution ?? null,
+      technologies: c.technologies ?? null,
+      expected_outcomes: c.expected_outcomes ?? null,
       status: c.status, feedback: c.feedback ?? null, similarity_score: 0,
       group_id: c.group + 1,
       teacher_id: g.mentor, teacher_name: MENTOR_DEFS[g.mentor - 1].name,
@@ -418,10 +465,55 @@ export function buildSeedState(): DemoState {
     { id: 14, user_id: 46, title: "Proposal rejected", body: "Your group's proposal 'Online Quiz App' was rejected: duplicate of an approved project from the previous batch with no differentiating feature.", kind: "review", related_project_id: 30, is_read: false, created_at: NOW },
   ];
 
+  // Preserved review history for the decided proposals (the live backend
+  // appends a row on every review; the seed mirrors the decisions that
+  // produced the current statuses). Reviewer ids are user ids: Neha 3,
+  // Sneha 5, Vikram 6.
+  const proposalReviews: ProposalReview[] = [
+    { id: 1, project_id: 21, reviewer_id: 3, reviewer_name: "Dr. Neha Kulkarni", status: "approved", feedback: null, created_at: NOW },
+    { id: 2, project_id: 29, reviewer_id: 5, reviewer_name: "Prof. Sneha Patil", status: "declined",
+      feedback: "Scope is too broad and overlaps existing platforms. Narrow it to one novel feature — for example, anonymous academic Q&A for your own college — and resubmit.", created_at: NOW },
+    { id: 3, project_id: 30, reviewer_id: 6, reviewer_name: "Prof. Vikram Shah", status: "rejected",
+      feedback: "Duplicate of an approved project from the previous batch with no differentiating feature.", created_at: NOW },
+  ];
+
+  // Mentor final evaluations: one submitted (project 22, all milestones
+  // complete, mentor Rohan) and one draft (project 21, partially scored,
+  // mentor Neha). Totals are computed here so the seed is self-consistent;
+  // the router recomputes them on every read anyway.
+  const buildFinalEval = (
+    id: number, project_id: number, teacher_id: number, status: "draft" | "submitted",
+    scores: { criterion: string; score: number | null }[],
+    overall_remarks: string | null, submitted_at: string | null,
+  ): FinalEvaluation => {
+    const total = scores.reduce((s, x) => s + (x.score || 0), 0);
+    return {
+      id, project_id, teacher_id, status, overall_remarks, submitted_at,
+      created_at: NOW, updated_at: NOW, scores, total,
+      percent: Math.round((100 * total) / FINAL_EVALUATION_TOTAL * 10) / 10,
+      total_max: FINAL_EVALUATION_TOTAL,
+    };
+  };
+  const finalEvaluations: FinalEvaluation[] = [
+    buildFinalEval(1, 22, 2, "submitted", [
+      { criterion: "Problem Definition", score: 8 },
+      { criterion: "Innovation", score: 7 },
+      { criterion: "Technical Implementation", score: 8 },
+      { criterion: "Functionality", score: 9 },
+      { criterion: "Complexity", score: 7 },
+      { criterion: "Documentation", score: 8 },
+      { criterion: "Presentation", score: 9 },
+    ], "Strong end-to-end implementation with a working mentor alert dashboard. Documentation could show more test evidence.", NOW),
+    buildFinalEval(2, 21, 1, "draft", [
+      { criterion: "Problem Definition", score: 8 },
+      { criterion: "Innovation", score: 7 },
+    ], "Draft: scored the early criteria; documentation and presentation pending the final demo.", null),
+  ];
+
   return {
     version: 1,
     users, students, teachers, projects, groups, roster, announcements, notifications,
-    milestones, evaluations, uploads,
+    milestones, evaluations, uploads, proposalReviews, finalEvaluations,
     nextId: 10000,
   };
 }

@@ -34,6 +34,31 @@ MAX_PROPOSALS_PER_GROUP = 3
 HIGH_SIMILARITY_THRESHOLD = 70.0
 
 
+def validate_review_feedback(status, feedback):
+    """Decline and reject require a reason: a declined leader needs to know
+    what to fix before resubmitting, and a rejected proposal is permanently
+    closed, so the reason must be on the record. Approve / under-review
+    may carry feedback but don't require it. Returns the stripped feedback
+    (or None when blank). Pure function, unit-tested in test_core.py."""
+    text = (feedback or "").strip()
+    if status in (models.ProjectStatus.declined, models.ProjectStatus.rejected) and not text:
+        raise ValueError("Declining or rejecting a proposal requires feedback explaining why")
+    return text or None
+
+
+def _group_ids_with_year(db: Session, year: str):
+    """IDs of groups that have at least one member whose year of study is
+    `year`. Groups carry no year column — StudentProfile.year (FE/SE/TE/BE)
+    is the only year-of-study field — so year filters always derive from
+    members. A mixed-year group matches each of its members' years."""
+    return (
+        db.query(models.GroupMember.group_id)
+        .join(models.StudentProfile, models.StudentProfile.id == models.GroupMember.student_id)
+        .filter(models.StudentProfile.year == year)
+        .subquery()
+    )
+
+
 def _live_group_of_student(db: Session, student_id: int) -> Optional[models.Group]:
     """The student's coordinator-created group (archived groups don't count).
     The coordinator enforces one live group per student, so at most one row
@@ -138,6 +163,8 @@ def propose_project(
 
     project = models.Project(
         title=payload.title, description=payload.description, domain=payload.domain,
+        problem_statement=payload.problem_statement, proposed_solution=payload.proposed_solution,
+        technologies=payload.technologies, expected_outcomes=payload.expected_outcomes,
         group_id=group.id, teacher_id=group.mentor_id, team_name=group.name,
         academic_year=group.academic_year, semester=group.semester,
         division=group.division, batch=group.batch,
@@ -160,9 +187,15 @@ def propose_project(
 def list_projects(
     status: Optional[models.ProjectStatus] = Query(default=None),
     domain: Optional[str] = Query(default=None),
+    group_id: Optional[int] = Query(default=None),
+    year_of_study: Optional[str] = Query(default=None),
     user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """List proposals visible to the caller (students: own group; mentors:
+    assigned groups only; coordinators/admins: all). year_of_study filters
+    by the proposal group's members' year of study — it is NOT the academic
+    session (Group.academic_year, e.g. "2026-2027")."""
     query = db.query(models.Project)
     if user.role == models.UserRole.student:
         student = db.query(models.StudentProfile).filter(models.StudentProfile.user_id == user.id).first()
@@ -182,6 +215,10 @@ def list_projects(
         query = query.filter(models.Project.status == status)
     if domain is not None:
         query = query.filter(models.Project.domain == domain)
+    if group_id is not None:
+        query = query.filter(models.Project.group_id == group_id)
+    if year_of_study is not None:
+        query = query.filter(models.Project.group_id.in_(_group_ids_with_year(db, year_of_study)))
     return query.order_by(models.Project.created_at.desc()).all()
 
 
@@ -289,6 +326,21 @@ def get_project(project_id: int, db: Session = Depends(get_db), user: models.Use
     return project
 
 
+@router.get("/{project_id}/reviews", response_model=List[schemas.ProposalReviewOut])
+def list_proposal_reviews(project_id: int, db: Session = Depends(get_db),
+                          user: models.User = Depends(get_current_user)):
+    """Preserved review history for one proposal, oldest first. The project
+    row keeps only the latest feedback (and resubmission clears it), so
+    this is what the mentor detail and the student history views read.
+    Same access rule as the project itself."""
+    project = _get_project_or_404(project_id, db)
+    if not _can_access_project(user, project, db):
+        raise HTTPException(status_code=403, detail="You cannot view reviews for this project")
+    return db.query(models.ProposalReview).filter(
+        models.ProposalReview.project_id == project_id).order_by(
+        models.ProposalReview.created_at.asc(), models.ProposalReview.id.asc()).all()
+
+
 @router.post("/{project_id}/review", response_model=schemas.ProjectOut)
 def review_project(
     project_id: int,
@@ -312,6 +364,10 @@ def review_project(
     if payload.status not in (models.ProjectStatus.under_review, models.ProjectStatus.approved,
                               models.ProjectStatus.declined, models.ProjectStatus.rejected):
         raise HTTPException(status_code=400, detail="A review must mark the proposal under review, approved, declined, or rejected")
+    try:
+        feedback = validate_review_feedback(payload.status, payload.feedback)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     cascaded = []
     if payload.status == models.ProjectStatus.approved and project.group_id is not None:
@@ -338,10 +394,19 @@ def review_project(
                 other.status = models.ProjectStatus.not_selected
                 other.feedback = "Not selected — another proposal from your group was approved."
                 other.reviewed_at = datetime.datetime.utcnow()
+                db.add(models.ProposalReview(
+                    project_id=other.id, reviewer_id=user.id,
+                    status=models.ProjectStatus.not_selected.value,
+                    feedback=other.feedback))
 
     project.status = payload.status
-    project.feedback = payload.feedback
+    project.feedback = feedback
     project.reviewed_at = datetime.datetime.utcnow()
+    # The project row keeps only the latest feedback, so every decision is
+    # appended to the preserved history before the row is overwritten.
+    db.add(models.ProposalReview(
+        project_id=project.id, reviewer_id=user.id,
+        status=payload.status.value, feedback=feedback))
 
     if payload.status == models.ProjectStatus.approved and not project.milestones:
         for i, phase in enumerate(models.DEFAULT_MILESTONE_PHASES):
@@ -406,6 +471,24 @@ def resubmit_project(
     project.description = payload.description
     if payload.domain:
         project.domain = payload.domain
+    # Detail fields are updated only when the client sent them, so older
+    # clients that don't know about them can't wipe them on resubmit.
+    for field in ("problem_statement", "proposed_solution", "technologies", "expected_outcomes"):
+        if field in payload.model_fields_set:
+            setattr(project, field, getattr(payload, field))
+    # Resubmission clears the row's feedback — snapshot the declined
+    # decision into the preserved history first, but only when no history
+    # row already records it (the normal decline flow already appended one;
+    # this branch covers proposals declined before history existed).
+    if project.feedback:
+        prior = db.query(models.ProposalReview).filter(
+            models.ProposalReview.project_id == project.id,
+            models.ProposalReview.status == models.ProjectStatus.declined.value,
+            models.ProposalReview.feedback == project.feedback).first()
+        if prior is None:
+            db.add(models.ProposalReview(
+                project_id=project.id, reviewer_id=None,
+                status=models.ProjectStatus.declined.value, feedback=project.feedback))
     project.status = models.ProjectStatus.pending
     project.feedback = None
     project.reviewed_at = None
@@ -558,6 +641,51 @@ def list_milestones(project_id: int, db: Session = Depends(get_db), user: models
     return [_annotate_milestone(m, project, len(rows)) for m in rows]
 
 
+@router.post("/{project_id}/milestones", response_model=schemas.MilestoneOut, status_code=201)
+def create_milestone(
+    project_id: int,
+    payload: schemas.MilestoneCreate,
+    user: models.User = Depends(require_role(models.UserRole.student, models.UserRole.teacher, models.UserRole.admin)),
+    db: Session = Depends(get_db),
+):
+    """Add a custom milestone/task to an APPROVED project. Previously
+    milestones could only be updated, never created — the six seeded phases
+    were the whole plan. Same access rule as updates; students stay subject
+    to the week lock when they later update the row. Groups without an
+    approved project have no milestones to manage, so this 400s there."""
+    project = _get_project_or_404(project_id, db)
+    if not _can_access_project(user, project, db):
+        raise HTTPException(status_code=403, detail="You cannot add milestones for this project")
+    if project.status != models.ProjectStatus.approved:
+        raise HTTPException(
+            status_code=400, detail="Milestones can only be managed once a proposal is approved")
+    phase = payload.phase.strip()
+    if not phase:
+        raise HTTPException(status_code=400, detail="Milestone phase cannot be empty")
+    max_index = db.query(models.Milestone.order_index).filter(
+        models.Milestone.project_id == project_id).order_by(
+        models.Milestone.order_index.desc()).first()
+    milestone = models.Milestone(
+        project_id=project.id, phase=phase,
+        order_index=(max_index[0] + 1) if max_index else 0, notes=payload.notes)
+    db.add(milestone)
+    db.commit()
+    db.refresh(milestone)
+    phase_count = db.query(models.Milestone).filter(models.Milestone.project_id == project_id).count()
+    recipients = set()
+    for m in project.members:
+        profile = db.query(models.StudentProfile).filter(
+            models.StudentProfile.id == m.student_id).first()
+        if profile and profile.user_id != user.id:
+            recipients.add(profile.user_id)
+    if project.teacher and project.teacher.user_id != user.id:
+        recipients.add(project.teacher.user_id)
+    if recipients:
+        notify_users(db, sorted(recipients), f"New milestone '{milestone.phase}' added",
+                     f"On '{project.title}'.", kind="milestone", project_id=project.id)
+    return _annotate_milestone(milestone, project, phase_count)
+
+
 def _can_access_project(user: models.User, project: models.Project, db: Session) -> bool:
     """Students see only their own group's projects; mentors only their
     assigned projects; coordinators and admins see everything."""
@@ -689,16 +817,30 @@ def get_ai_review(project_id: int, db: Session = Depends(get_db), user: models.U
 def get_similar_projects(
     project_id: int,
     limit: int = 5,
+    historical_only: bool = False,
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
 ):
     """Two signals: description similarity (TF-IDF, or pgvector embeddings
     when available) and code similarity (only when both sides uploaded
-    code). A score is a signal to investigate, never a plagiarism verdict."""
+    code). A score is a signal to investigate, never a plagiarism verdict.
+
+    Mentor redesign fixes: this endpoint previously had NO access check,
+    ignored its limit, and returned every approved project unsorted and
+    unfiltered — including 0% matches. Now it enforces the same access
+    rule as the project itself, returns only matches above 0%, ranked
+    highest first, capped at `limit`, and carries the year, semester,
+    description and historical flag the mentor detail needs. The mentor
+    detail calls it with limit=4&historical_only=true."""
     project = _get_project_or_404(project_id, db)
-    others = db.query(models.Project).filter(
+    if not _can_access_project(user, project, db):
+        raise HTTPException(status_code=403, detail="You cannot view similar projects for this project")
+    query = db.query(models.Project).filter(
         models.Project.status == models.ProjectStatus.approved,
-        models.Project.id != project_id).all()
+        models.Project.id != project_id)
+    if historical_only:
+        query = query.filter(models.Project.is_historical == True)  # noqa: E712
+    others = query.all()
     if not others:
         return []
 
@@ -742,15 +884,21 @@ def get_similar_projects(
             except ValueError:
                 pass
 
-    return [
-        schemas.SimilarProjectOut(
+    ranked = []
+    for i, p in enumerate(others):
+        score = vector_scores.get(p.id, round(desc_scores[i] * 100, 1))
+        if score <= 0:
+            continue
+        ranked.append(schemas.SimilarProjectOut(
             project_id=p.id, title=p.title, domain=p.domain,
-            description_similarity=vector_scores.get(p.id, round(desc_scores[i] * 100, 1)),
+            description_similarity=score,
             code_similarity=round(code_scores[i] * 100, 1) if code_scores[i] is not None else None,
             source="embedding" if p.id in vector_scores else "similarity",
-        )
-        for i, p in enumerate(others)
-    ]
+            academic_year=p.academic_year, semester=p.semester,
+            description=p.description, is_historical=p.is_historical,
+        ))
+    ranked.sort(key=lambda r: r.description_similarity, reverse=True)
+    return ranked[:max(limit, 0)]
 
 
 def _heuristic_flowchart(manifest) -> dict:
